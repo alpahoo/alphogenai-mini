@@ -137,9 +137,9 @@ class OrchestratorTests(unittest.TestCase):
         for silent, voiced in self.both_paths():
             result = self.run_job()
             row = self.jobs.row
-            # Covers the whole 5.06 s clip, not just its nominal 5 s.
+            # More than the 5.06 s of the clip: the end of a track is silent.
             (music_prompt, seconds), _ = self.generate_music.remote.call_args
-            self.assertEqual(seconds, 6)
+            self.assertEqual(seconds, 30)
             self.assertIn("instrumental", music_prompt)
             self.assertEqual(self.mux_audio.remote.call_args.args[1], b"mp3")
             self.assertEqual(self.mux_audio.remote.call_args.kwargs, {"fit_seconds": 5.0625})
@@ -191,14 +191,14 @@ class OrchestratorTests(unittest.TestCase):
     def test_custom_audio_description_is_used(self):
         self.jobs.row.update(audio_mode="custom", audio_prompt="calm piano")
         self.run_job()
-        self.generate_music.remote.assert_called_once_with("calm piano", 6)
+        self.generate_music.remote.assert_called_once_with("calm piano", 30)
 
     def test_auto_mode_follows_the_mood_of_the_prompt(self):
         with patch.dict(self.jobs.row, {"audio_mode": None}):  # rows older than audio_mode
             with patch.object(vp, "_derive_music_prompt", return_value="tags") as derive:
                 self.run_job()
         derive.assert_called_once_with("a red car", None, "auto")
-        self.generate_music.remote.assert_called_once_with("tags", 6)
+        self.generate_music.remote.assert_called_once_with("tags", 30)
 
     def test_music_disabled_in_the_admin_stays_silent(self):
         for silent, _ in self.both_paths():
@@ -224,6 +224,12 @@ class OrchestratorTests(unittest.TestCase):
             self.generate_music.remote.assert_not_called()
             self.assert_delivered_silent(silent)
             self.assertIsNone(self.outcome)
+
+
+class MusicLengthTests(unittest.TestCase):
+    def test_the_silent_end_of_the_track_falls_after_the_video(self):
+        for video, music in [(5.06, 30), (20, 30), (20.1, 31), (60, 70)]:
+            self.assertEqual(vp._music_seconds(video), music)
 
 
 class OutcomeTests(unittest.TestCase):

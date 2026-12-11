@@ -2938,6 +2938,18 @@ def _record_audio_outcome(job_id: str, outcome: dict, **fields) -> None:
         update_job(job_id, **fields)
 
 
+def _music_seconds(video_seconds: float) -> int:
+    """How much music to ask ACE-Step for, so that a video has sound to its end.
+
+    ACE-Step composes an ending: the last 4 to 6 seconds of a track are almost silent
+    (measured on tracks of 10 s and 30 s). Ask for more than needed, the mux keeps the
+    start. A longer track takes the same time to generate (74 s for 10 s, 76 s for 30 s).
+    """
+    import math
+
+    return max(30, math.ceil(video_seconds) + 10)
+
+
 def add_background_audio(job_id: str, prompt: str, video_bytes: bytes, suffix: str) -> Optional[str]:
     """Give a silent video a soundtrack. Returns the URL of the version with sound.
 
@@ -2948,7 +2960,6 @@ def add_background_audio(job_id: str, prompt: str, video_bytes: bytes, suffix: s
     raises, because a silent video is better than a failed job. The outcome is always
     recorded on the job, so a silent video can be explained without the Modal logs.
     """
-    import math
     import traceback
 
     step = "settings"
@@ -2980,7 +2991,7 @@ def add_background_audio(job_id: str, prompt: str, video_bytes: bytes, suffix: s
             step = "generate"
             update_job(job_id, current_stage="generating_audio")
             log(job_id, f"[audio] generating music for {seconds:.1f}s: {music_prompt[:80]}")
-            audio_bytes = generate_music.remote(music_prompt, math.ceil(seconds))
+            audio_bytes = generate_music.remote(music_prompt, _music_seconds(seconds))
 
             step = "upload_audio"
             audio_url = upload_to_r2(
