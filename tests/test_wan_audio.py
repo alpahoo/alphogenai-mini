@@ -2,7 +2,7 @@
 Wan videos get their soundtrack, and a job says so when they do not.
 
 Until Dec 2026 every Wan job was delivered silent: an import inside the orchestrator
-made `generate_audio` a local name, both paths failed on it, and the failure was only
+made the audio function a local name, both paths failed on it, and the failure was only
 printed. Nothing in the job showed it.
 
 No GPU, no network. Run: python -m pytest tests/test_wan_audio.py -v
@@ -58,12 +58,13 @@ class OrchestratorTests(unittest.TestCase):
             audio_mode="auto", audio_prompt=None, metadata={"keep": 1},
         )
         self.stages = []
-        self.generate_audio = MagicMock()
-        self.generate_audio.remote.return_value = b"mp3"
+        self.generate_music = MagicMock()
+        self.generate_music.remote.return_value = b"mp3"
         self.mux_audio = MagicMock()
         self.mux_audio.remote.return_value = b"muxed"
         self.sentry = MagicMock()
         self.has_audio = False
+        self.music_enabled = True
         self.engine = "wan_i2v"
         self.upload_error = None
 
@@ -98,8 +99,9 @@ class OrchestratorTests(unittest.TestCase):
                 (vp, "upload_to_r2", upload),
                 (vp, "generate_multi_scene", multi),
                 (vp, "assemble_scenes", assemble),
-                (vp, "generate_audio", self.generate_audio),
+                (vp, "generate_music", self.generate_music),
                 (vp, "mux_audio", self.mux_audio),
+                (vp, "_is_musicgen_enabled", lambda: self.music_enabled),
                 (vp, "_has_audio_stream", lambda data: self.has_audio),
                 (vp, "_probe_video_duration", lambda data: 5.0625),
                 (vp, "_report_sentry", self.sentry),
@@ -136,9 +138,11 @@ class OrchestratorTests(unittest.TestCase):
             result = self.run_job()
             row = self.jobs.row
             # Covers the whole 5.06 s clip, not just its nominal 5 s.
-            self.generate_audio.remote.assert_called_once_with("a red car", 6)
+            (music_prompt, seconds), _ = self.generate_music.remote.call_args
+            self.assertEqual(seconds, 6)
+            self.assertIn("instrumental", music_prompt)
             self.assertEqual(self.mux_audio.remote.call_args.args[1], b"mp3")
-            self.assertEqual(self.mux_audio.remote.call_args.kwargs, {"loop_audio": True})
+            self.assertEqual(self.mux_audio.remote.call_args.kwargs, {"fit_seconds": 5.0625})
             self.assertEqual(row["status"], "done")
             self.assertEqual(row["video_url"], silent)
             self.assertEqual(row["output_url_final"], voiced)
@@ -150,7 +154,7 @@ class OrchestratorTests(unittest.TestCase):
 
     def test_failed_generation_is_recorded_and_does_not_block_the_video(self):
         for silent, _ in self.both_paths():
-            self.generate_audio.remote.side_effect = ValueError("CUDA out of memory")
+            self.generate_music.remote.side_effect = ValueError("CUDA out of memory")
             self.run_job()
             self.assert_delivered_silent(silent)
             self.assertEqual(self.outcome, {
@@ -171,7 +175,7 @@ class OrchestratorTests(unittest.TestCase):
             self.assertEqual(self.outcome["step"], step)
 
     def test_recorded_error_is_short(self):
-        self.generate_audio.remote.side_effect = ValueError("x" * 5000)
+        self.generate_music.remote.side_effect = ValueError("x" * 5000)
         self.run_job()
         self.assertEqual(len(self.outcome["error"]), 300)
 
@@ -180,25 +184,35 @@ class OrchestratorTests(unittest.TestCase):
         for silent, _ in self.both_paths():
             self.jobs.row["audio_mode"] = "none"
             self.run_job()
-            self.generate_audio.remote.assert_not_called()
+            self.generate_music.remote.assert_not_called()
             self.assert_delivered_silent(silent)
             self.assertEqual(self.outcome, {"status": "skipped", "reason": "audio_mode_none"})
 
     def test_custom_audio_description_is_used(self):
         self.jobs.row.update(audio_mode="custom", audio_prompt="calm piano")
         self.run_job()
-        self.generate_audio.remote.assert_called_once_with("calm piano", 6)
+        self.generate_music.remote.assert_called_once_with("calm piano", 6)
 
-    def test_custom_mode_without_description_uses_the_prompt(self):
-        self.jobs.row.update(audio_mode="custom", audio_prompt="")
-        self.run_job()
-        self.generate_audio.remote.assert_called_once_with("a red car", 6)
+    def test_auto_mode_follows_the_mood_of_the_prompt(self):
+        with patch.dict(self.jobs.row, {"audio_mode": None}):  # rows older than audio_mode
+            with patch.object(vp, "_derive_music_prompt", return_value="tags") as derive:
+                self.run_job()
+        derive.assert_called_once_with("a red car", None, "auto")
+        self.generate_music.remote.assert_called_once_with("tags", 6)
+
+    def test_music_disabled_in_the_admin_stays_silent(self):
+        for silent, _ in self.both_paths():
+            self.music_enabled = False
+            self.run_job()
+            self.generate_music.remote.assert_not_called()
+            self.assert_delivered_silent(silent)
+            self.assertEqual(self.outcome, {"status": "skipped", "reason": "music_disabled"})
 
     def test_native_sound_of_a_mixed_job_is_not_replaced(self):
         self.jobs.row["storyboard"] = [{"duration_sec": 5}] * 2
         self.has_audio = True
         self.run_job()
-        self.generate_audio.remote.assert_not_called()
+        self.generate_music.remote.assert_not_called()
         self.assert_delivered_silent("https://r2/job-1_final.mp4")
         self.assertEqual(self.outcome, {"status": "skipped", "reason": "video_has_audio"})
 
@@ -207,7 +221,7 @@ class OrchestratorTests(unittest.TestCase):
         for silent, _ in self.both_paths():
             self.engine = "ltx_2_5"
             self.run_job()
-            self.generate_audio.remote.assert_not_called()
+            self.generate_music.remote.assert_not_called()
             self.assert_delivered_silent(silent)
             self.assertIsNone(self.outcome)
 
@@ -238,16 +252,21 @@ class MuxTests(unittest.TestCase):
             self.assertEqual(vp.mux_audio.local(b"v", b"a", **kwargs), b"muxed")
         return spy.call_args.args[0]
 
-    def test_looping_applies_to_the_audio_input_only(self):
-        cmd = self.command(loop_audio=True)
+    def test_fitting_repeats_the_audio_and_fades_it_out(self):
+        cmd = self.command(fit_seconds=5.0625)
         loop = cmd.index("-stream_loop")
         self.assertEqual(cmd[loop:loop + 3], ["-stream_loop", "-1", "-i"])
-        self.assertTrue(cmd[loop + 3].endswith("audio.mp3"))
+        self.assertTrue(cmd[loop + 3].endswith("audio.mp3"))  # not the video
         self.assertIn("-shortest", cmd)  # otherwise an endless loop
+        self.assertIn("afade=t=out:st=4.062:d=1", cmd)
 
-    def test_existing_callers_do_not_loop(self):
-        self.assertNotIn("-stream_loop", self.command())
-        self.assertNotIn("-stream_loop", self.command(music_volume=0.3))
+    def test_fade_of_a_very_short_video_starts_at_zero(self):
+        self.assertIn("afade=t=out:st=0.000:d=1", self.command(fit_seconds=0.5))
+
+    def test_existing_callers_are_unchanged(self):
+        for cmd in (self.command(), self.command(music_volume=0.3)):
+            self.assertNotIn("-stream_loop", cmd)
+            self.assertNotIn("-af", cmd)
 
 
 class SourceTests(unittest.TestCase):
@@ -267,19 +286,6 @@ class SourceTests(unittest.TestCase):
                 path = ROOT.joinpath(*node.module.split("."))
                 self.assertTrue(path.with_suffix(".py").exists() or (path / "__init__.py").exists(),
                                 f"line {node.lineno}: {node.module} does not exist")
-
-    def packages(self, image):
-        for node in TREE.body:
-            if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", None) == image:
-                return {c.value for c in ast.walk(node.value) if isinstance(c, ast.Constant) and isinstance(c.value, str)}
-        raise AssertionError(f"{image} not found")
-
-    def test_audio_image_uses_the_versions_proven_by_the_wan_image(self):
-        audio, wan = self.packages("audio_image"), self.packages("base_image")
-        for name in ("torch", "diffusers", "transformers"):
-            pins = {p for p in wan if p.startswith(f"{name}==")}
-            self.assertEqual(len(pins), 1, name)
-            self.assertLessEqual(pins, audio, f"{name} must match base_image")
 
 
 if __name__ == "__main__":

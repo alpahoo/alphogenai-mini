@@ -1615,94 +1615,6 @@ def apply_research_voiceover_to_video(job_id: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Audio generation (AudioLDM2 on A10G â€” for Wan only, Seedance has native audio)
-# ---------------------------------------------------------------------------
-audio_image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg")
-    # torch, diffusers and transformers: same versions as base_image, and pinned.
-    # With ranges, pip picked diffusers 0.37 + transformers 5 on top of torch 2.2:
-    # AudioLDM2Pipeline cannot be imported on that torch (no torch.xpu), and with
-    # transformers 5 it fails on GPT2Model._update_model_kwargs_for_generation.
-    .pip_install(
-        "torch==2.5.1",
-        "diffusers==0.37.1",
-        "transformers==4.51.3",
-        "accelerate==1.13.0",
-        "numpy<2.3",
-        "scipy",
-        "safetensors",
-        "sentencepiece",
-    )
-)
-
-AUDIOLDM2_REVISION = "c8e7e189d324425c05c4c2f81214041ef4107983"
-
-
-@app.function(
-    image=audio_image,
-    gpu="A10G",
-    secrets=[secrets],
-    timeout=300,
-    retries=0,
-    volumes={"/cache": hf_volume},  # 4.5 GB of weights, downloaded once
-)
-def generate_audio(prompt: str, duration_seconds: int = 5) -> bytes:
-    """Generate audio from text prompt using AudioLDM2. Returns MP3 bytes."""
-    import numpy as np
-    import torch
-    import subprocess
-    import tempfile
-    from pathlib import Path
-    from diffusers import AudioLDM2Pipeline
-    from scipy.io import wavfile
-
-    duration = max(2, min(30, duration_seconds))
-    print(f"[audio] generating {duration}s audio for: {prompt[:60]}")
-
-    pipe = AudioLDM2Pipeline.from_pretrained(
-        "cvssp/audioldm2",
-        revision=AUDIOLDM2_REVISION,
-        cache_dir="/cache/audioldm2",
-        torch_dtype=torch.float16,
-    ).to("cuda")
-
-    audio = pipe(
-        prompt=prompt,
-        audio_length_in_s=duration,
-        num_inference_steps=50,
-        guidance_scale=3.5,
-    ).audios[0]
-
-    sample_rate = 16000
-    print(f"[audio] generated {len(audio)} samples at {sample_rate}Hz")
-
-    # Half-precision NaNs or a flat signal would be muxed as a silent track.
-    audio = np.asarray(audio, dtype=np.float32)
-    if audio.size == 0 or not np.isfinite(audio).all() or np.abs(audio).max() < 1e-4:
-        raise RuntimeError("AudioLDM2 returned no audible sound")
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        wav_path = Path(tmpdir) / "audio.wav"
-        mp3_path = Path(tmpdir) / "audio.mp3"
-
-        pcm = (np.clip(audio, -1.0, 1.0) * 32767).astype(np.int16)
-        wavfile.write(str(wav_path), sample_rate, pcm)
-
-        encoded = subprocess.run(
-            ["ffmpeg", "-y", "-i", str(wav_path),
-             "-codec:a", "libmp3lame", "-b:a", "192k", str(mp3_path)],
-            capture_output=True, text=True,
-        )
-        if encoded.returncode != 0:
-            raise RuntimeError(f"ffmpeg mp3 encoding failed: {encoded.stderr[-300:]}")
-        mp3_bytes = mp3_path.read_bytes()
-
-    print(f"[audio] encoded MP3: {len(mp3_bytes) / 1024:.1f} KB")
-    return mp3_bytes
-
-
-# ---------------------------------------------------------------------------
 # Music generation (ACE-Step 1.5 on A10G â€” background music for videos)
 # ---------------------------------------------------------------------------
 acestep_image = (
@@ -1824,7 +1736,8 @@ def generate_music(prompt: str, duration_seconds: int = 30) -> bytes:
 
 @app.function(image=base_image, secrets=[secrets], timeout=120, retries=0)
 def mux_audio(
-    video_bytes: bytes, audio_bytes: bytes, music_volume: float = 1.0, loop_audio: bool = False,
+    video_bytes: bytes, audio_bytes: bytes, music_volume: float = 1.0,
+    fit_seconds: Optional[float] = None,
 ) -> bytes:
     """Combine video + audio into a single MP4 using ffmpeg.
 
@@ -1833,8 +1746,9 @@ def mux_audio(
         audio_bytes: Raw MP3/WAV audio bytes.
         music_volume: Volume level for the audio track (0.0â€“1.0).
                       1.0 = full volume, 0.3 = background music level.
-        loop_audio: Repeat the audio until the video ends. Without it the result
-                    stops with the shorter of the two.
+        fit_seconds: Duration of the video. When given, the audio is repeated until
+                     the video ends and fades out over its last second. Otherwise
+                     the result stops with the shorter of the two.
     """
     import subprocess
     import tempfile
@@ -1871,8 +1785,10 @@ def mux_audio(
                 [
                     "ffmpeg", "-y",
                     "-i", str(video_path),
-                    *(["-stream_loop", "-1"] if loop_audio else []),
+                    *([] if fit_seconds is None else ["-stream_loop", "-1"]),
                     "-i", str(audio_path),
+                    *([] if fit_seconds is None
+                      else ["-af", f"afade=t=out:st={max(0.0, fit_seconds - 1):.3f}:d=1"]),
                     "-c:v", "copy",
                     "-c:a", "aac", "-b:a", "192k",
                     "-shortest",
@@ -3025,14 +2941,12 @@ def _record_audio_outcome(job_id: str, outcome: dict, **fields) -> None:
 def add_background_audio(job_id: str, prompt: str, video_bytes: bytes, suffix: str) -> Optional[str]:
     """Give a silent video a soundtrack. Returns the URL of the version with sound.
 
-    Returns None when there is no such version: the job asked for none, the video
-    already has sound, or a step failed. It never raises, because a silent video is
-    better than a failed job. The outcome is always recorded on the job, so a silent
-    video can be explained without the Modal logs.
+    The music comes from ACE-Step, like the background music of the other engines.
 
-    `generate_audio` is the function of this module: do not import it inside the
-    orchestrator. Such an import made the name local to the whole function, so every
-    Wan job failed on it with UnboundLocalError and was delivered silent.
+    Returns None when there is no such version: the job asked for none, music is
+    disabled in the admin, the video already has sound, or a step failed. It never
+    raises, because a silent video is better than a failed job. The outcome is always
+    recorded on the job, so a silent video can be explained without the Modal logs.
     """
     import math
     import traceback
@@ -3046,22 +2960,27 @@ def add_background_audio(job_id: str, prompt: str, video_bytes: bytes, suffix: s
             _record_audio_outcome(job_id, {"status": "skipped", "reason": "audio_mode_none"})
             return None
 
+        if not _is_musicgen_enabled():
+            log(job_id, "[audio] skipped: music is disabled in the admin")
+            _record_audio_outcome(job_id, {"status": "skipped", "reason": "music_disabled"})
+            return None
+
         step = "inspect"
         if _has_audio_stream(video_bytes):
             # Multi-scene job where only some scenes fell back to Wan.
             log(job_id, "[audio] skipped: the video already has sound")
             _record_audio_outcome(job_id, {"status": "skipped", "reason": "video_has_audio"})
             return None
-        seconds = math.ceil(_probe_video_duration(video_bytes))
+        seconds = _probe_video_duration(video_bytes)
 
-        audio_prompt = row.get("audio_prompt") if row.get("audio_mode") == "custom" else None
-        # The wait for a GPU is not bounded by generate_audio's timeout: keep the
+        music_prompt = _derive_music_prompt(prompt, row.get("audio_prompt"), row.get("audio_mode") or "auto")
+        # The wait for a GPU is not bounded by generate_music's timeout: keep the
         # DB watchdog off meanwhile.
         with _Heartbeat(job_id):
             step = "generate"
             update_job(job_id, current_stage="generating_audio")
-            log(job_id, f"[audio] generating {seconds}s via AudioLDM2...")
-            audio_bytes = generate_audio.remote(audio_prompt or prompt, seconds)
+            log(job_id, f"[audio] generating music for {seconds:.1f}s: {music_prompt[:80]}")
+            audio_bytes = generate_music.remote(music_prompt, math.ceil(seconds))
 
             step = "upload_audio"
             audio_url = upload_to_r2(
@@ -3072,8 +2991,8 @@ def add_background_audio(job_id: str, prompt: str, video_bytes: bytes, suffix: s
 
             step = "mux"
             update_job(job_id, current_stage="muxing_audio")
-            # generate_audio stops at 30s: longer videos repeat the track.
-            muxed_bytes = mux_audio.remote(video_bytes, audio_bytes, loop_audio=True)
+            # Full volume: the video has no other sound.
+            muxed_bytes = mux_audio.remote(video_bytes, audio_bytes, fit_seconds=seconds)
 
             step = "upload_video"
             final_url = upload_to_r2(muxed_bytes, job_id, suffix=suffix)
@@ -3097,8 +3016,8 @@ def add_background_audio(job_id: str, prompt: str, video_bytes: bytes, suffix: s
     image=base_image,
     secrets=[secrets],
     # Timeout rationale: must outlive generate_multi_scene (9000s) + assemble (600s)
-    # + upload overhead.  Set to 10200s (~170 min).
-    timeout=10200,
+    # + music (600s) + mux (120s) + upload overhead.  Set to 11400s (190 min).
+    timeout=11400,
     retries=0,
     # Same reason as generate_multi_scene: a restart would pay the GPU again.
     nonpreemptible=True,
