@@ -21,7 +21,9 @@ jobs:
           python-version: "3.11"
 
       - name: Install Modal
-        run: pip install modal pydantic
+        # Modal 1.7.0 refuses to deploy Python 3.10 images, which the LatentSync
+        # adapter below still uses. Unpin once that image moves to Python 3.11.
+        run: pip install "modal>=1.6.4,<1.7.0" pydantic
 
       - name: Deploy main Modal pipeline
         env:
