@@ -475,6 +475,17 @@ def update_scene(job_id: str, scene_index: int, **fields):
         log(job_id, f"update_scene[{scene_index}] FAILED: {e}")
 
 
+def _scene_rows(job_id: str) -> list:
+    """The job's scene rows, or [] if they cannot be read (then nothing is reused)."""
+    try:
+        sb = get_supabase_client()
+        return sb.table("job_scenes").select("scene_index, status, clip_url, metadata") \
+            .eq("job_id", job_id).execute().data or []
+    except Exception as e:
+        log(job_id, f"scene rows unreadable: {e}")
+        return []
+
+
 # The DB watchdogs (watchdog_stuck_jobs / watchdog_stuck_scenes, every 5 min)
 # fail any job or scene whose updated_at is older than 30 minutes. A Wan scene
 # takes ~28 min (cold start + 20 steps x ~77 s) and writes nothing meanwhile,
@@ -970,8 +981,12 @@ def apply_overlays_to_video(video_url: str, job_id: str, overlay_plan: dict) -> 
     # 10 scenes Ã— 12 min = 120 min.  Set to 150 min (9000s) for safety margin.
     timeout=9000,
     retries=0,
+    # CPU only, waiting on GPU calls for up to 2.5 h: a preemption here would
+    # restart the loop. Modal bills CPU and memory at 3x, cents per job next to
+    # about 1 $ of GPU per Wan scene. GPU functions cannot use this option.
+    nonpreemptible=True,
 )
-def generate_multi_scene(job_id: str, scenes: list, plan: str = "free", preferred_engine: Optional[str] = None, image_url: Optional[str] = None, aspect_ratio: str = "16:9") -> list:
+def generate_multi_scene(job_id: str, scenes: list, plan: str = "free", preferred_engine: Optional[str] = None, image_url: Optional[str] = None, aspect_ratio: str = "16:9", run_id: Optional[str] = None) -> dict:
     """
     Generate clips for each scene in the storyboard sequentially.
 
@@ -984,9 +999,16 @@ def generate_multi_scene(job_id: str, scenes: list, plan: str = "free", preferre
         useful for debugging, and can be reused by a future retry mechanism.
         The parent job is marked failed so the user sees a clear error.
 
+    Restart policy:
+        run_id identifies the orchestrator call. If Modal restarts this function
+        (or the orchestrator) on the same input, the scenes that run already
+        finished are reused instead of being generated and paid again. A new run
+        of the job has another run_id and regenerates everything.
+
     Returns dict with clip_urls list and any_fallback flag.
     """
     import time
+    from modal_app.utils.scene_resume import finished_scenes, stamp_finished
 
     # Initialize engines in this container (separate from orchestrator).
     # Required for generate_with_fallback() to access WanEngine for fallback.
@@ -1010,8 +1032,18 @@ def generate_multi_scene(job_id: str, scenes: list, plan: str = "free", preferre
     # Track if ANY scene used fallback â€” if so, job-level engine_used = "wan_i2v"
     any_fallback = False
 
+    rows = {int(r["scene_index"]): r for r in _scene_rows(job_id)} if run_id else {}
+    finished = finished_scenes(rows.values(), run_id)
+    if finished:
+        log(job_id, f"restart detected: reusing {len(finished)} finished scene(s)")
+
     for scene in scenes:
         idx = scene["scene_index"]
+        if idx in finished:
+            log(job_id, f"scene [{idx+1}/{total}] already done by this run, reused")
+            clip_urls.append(finished[idx]["clip_url"])
+            any_fallback = any_fallback or finished[idx]["fallback"]
+            continue
         scene_prompt = scene["prompt"]
         t0 = time.monotonic()
 
@@ -1041,7 +1073,8 @@ def generate_multi_scene(job_id: str, scenes: list, plan: str = "free", preferre
                     supabase_client=ms_sb,
                     aspect_ratio=aspect_ratio,
                 )
-            if actual_engine != engine_key:
+            scene_fallback = actual_engine != engine_key
+            if scene_fallback:
                 log(job_id, f"scene [{idx+1}/{total}] fallback: {engine_key} â†’ {actual_engine}")
                 any_fallback = True
 
@@ -1050,7 +1083,11 @@ def generate_multi_scene(job_id: str, scenes: list, plan: str = "free", preferre
             elapsed = time.monotonic() - t0
 
             log(job_id, f"scene [{idx+1}/{total}] DONE in {elapsed:.0f}s | {len(video_bytes)/1e6:.1f} MB â†’ {clip_url}")
-            update_scene(job_id, idx, status="done", clip_url=clip_url)
+            fields = {"status": "done", "clip_url": clip_url}
+            # Only when the row was read: never overwrite metadata we have not seen.
+            if run_id and idx in rows:
+                fields["metadata"] = stamp_finished(rows[idx].get("metadata"), run_id, scene_fallback)
+            update_scene(job_id, idx, **fields)
             clip_urls.append(clip_url)
 
         except Exception as e:
@@ -2933,6 +2970,8 @@ def render_native_product_ad(job_id: str) -> str:
     # + upload overhead.  Set to 10200s (~170 min).
     timeout=10200,
     retries=0,
+    # Same reason as generate_multi_scene: a restart would pay the GPU again.
+    nonpreemptible=True,
 )
 def generate_video_complete(
     job_id: str,
@@ -3093,7 +3132,12 @@ def generate_video_complete(
             log(job_id, f"cost tracking skipped: {e}")
 
         # Step 1: generate all scene clips
-        ms_result = generate_multi_scene.remote(job_id, storyboard, plan, preferred_engine, image_url, aspect_ratio)
+        # The call id is the same when Modal restarts this input, so the scenes
+        # it already finished are recognised and reused.
+        ms_result = generate_multi_scene.remote(
+            job_id, storyboard, plan, preferred_engine, image_url, aspect_ratio,
+            run_id=modal.current_function_call_id(),
+        )
         clip_urls = ms_result["clip_urls"]
         ms_any_fallback = ms_result["any_fallback"]
 
