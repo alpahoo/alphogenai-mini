@@ -25,7 +25,8 @@ Format :
   Essai payant réel 2026-12-12 (1 bloc 10 s, 0,50 $ exact, 282 s, vidéo sur cdn.muapi.ai) →
   **MuAPI = fournisseur par défaut** (décision user) ; fal/Kie restent sélectionnables.
 - Risque / impact : dépense fal.ai, Kie.ai ou MuAPI ; fusionner `main` déploie Modal en production.
-- Décision attendue : `MUAPI_API_KEY` (Secret) dans Vercel, `PODCAST_HAPPYWAN_ENABLED=true`, puis essai payant d'un bloc.
+- Vercel (2026-12-12) : `PODCAST_HAPPYWAN_ENABLED` ajoutée (Prod+Preview) ; `MUAPI_API_KEY` existante (02/08) confirmée par l'user comme vraie clé (pas sandbox).
+- Décision attendue : `PODCAST_HAPPYWAN_ENABLED=true`, puis essai payant d'un bloc.
 
 ### [R-030] Route voiceover exposait l'erreur interne au client — `severity: low` · `status: resolved`
 - Contexte (2026-07-04, Claude) : le fallback mux de `app/api/jobs/[id]/voiceover/route.ts` renvoyait
