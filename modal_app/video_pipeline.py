@@ -4131,6 +4131,92 @@ def render_podcast(podcast_id: str) -> str:
         return fail(normalize_error(e))
 
 
+def _multishot_ffmpeg_cmd(paths: list, width: int, height: int, out_path: str) -> list:
+    """ffmpeg command joining 480p blocks into one upscaled video.
+
+    Every block is brought to the same size, frame rate and sound format first:
+    the concat filter refuses inputs that differ, and 480p outputs are 854 px wide.
+    """
+    cmd = ["ffmpeg", "-y"]
+    for path in paths:
+        cmd += ["-i", path]
+    parts = []
+    for i in range(len(paths)):
+        parts.append(
+            f"[{i}:v]scale={width}:{height}:flags=lanczos,unsharp=5:5:0.6,"
+            f"setsar=1,fps=24,format=yuv420p[v{i}]"
+        )
+        parts.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo[a{i}]")
+    pads = "".join(f"[v{i}][a{i}]" for i in range(len(paths)))
+    parts.append(f"{pads}concat=n={len(paths)}:v=1:a=1[v][joined]")
+    parts.append("[joined]loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a]")
+    return cmd + [
+        "-filter_complex", ";".join(parts), "-map", "[v]", "-map", "[a]",
+        "-c:v", "libx264", "-crf", "18", "-preset", "fast",
+        "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out_path,
+    ]
+
+
+@app.function(image=overlay_image, secrets=[secrets], timeout=1800, retries=0)
+def assemble_podcast_multishot(run_id: str) -> str:
+    """Join the ready blocks of a multi-shot podcast run. CPU only, no paid call.
+
+    Writes podcast_multishot_runs.final_url only: podcasts.video_url is untouched.
+    """
+    import shutil
+    import subprocess
+    import tempfile
+    import httpx
+
+    sb = get_supabase_client()
+    workdir = tempfile.mkdtemp(prefix="multishot-")
+    try:
+        run = sb.table("podcast_multishot_runs").select("*").eq("id", run_id).single().execute().data
+        if not run or run.get("status") != "assembling":
+            log(run_id, "assemble_podcast_multishot skipped: run is not assembling")
+            return ""
+        blocks = (
+            sb.table("podcast_multishot_blocks").select("block_index,status,video_url")
+            .eq("run_id", run_id).order("block_index").execute().data or []
+        )
+        if not blocks or any(b.get("status") != "ready" or not b.get("video_url") for b in blocks):
+            raise RuntimeError("Every block must be ready")
+
+        paths = []
+        with httpx.Client(timeout=120, follow_redirects=True) as client:
+            for block in blocks:
+                path = os.path.join(workdir, f"block{block['block_index']}.mp4")
+                response = client.get(block["video_url"])
+                response.raise_for_status()
+                with open(path, "wb") as fh:
+                    fh.write(response.content)
+                paths.append(path)
+
+        width, height = (1280, 720) if run["aspect_ratio"] == "16:9" else (720, 1280)
+        out_path = os.path.join(workdir, "final.mp4")
+        done = subprocess.run(
+            _multishot_ffmpeg_cmd(paths, width, height, out_path), capture_output=True, timeout=1500,
+        )
+        if done.returncode != 0:
+            raise RuntimeError("ffmpeg: " + done.stderr.decode("utf-8", "ignore")[-400:])
+        with open(out_path, "rb") as fh:
+            url = upload_to_r2(fh.read(), run_id, suffix="-podcast-multishot")
+        sb.table("podcast_multishot_runs").update(
+            {"status": "done", "final_url": url, "error_message": None}
+        ).eq("id", run_id).eq("status", "assembling").execute()
+        log(run_id, f"assemble_podcast_multishot done: {url}")
+        return url
+    except Exception as e:
+        msg = normalize_error(e)
+        log(run_id, f"assemble_podcast_multishot failed: {msg}")
+        sb.table("podcast_multishot_runs").update(
+            {"status": "failed", "error_message": msg[:500]}
+        ).eq("id", run_id).eq("status", "assembling").execute()
+        return ""
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
 @app.function(image=base_image, secrets=[secrets], timeout=180, retries=0)
 def trim_base_clip_for_lipsync(
     base_url: str,
@@ -4490,6 +4576,9 @@ def webhook():
     class RenderPodcastRequest(BaseModel):
         podcast_id: str
 
+    class AssemblePodcastMultishotRequest(BaseModel):
+        run_id: str
+
     class TrimBaseClipRequest(BaseModel):
         podcast_id: str
         segment_id: str
@@ -4612,6 +4701,22 @@ def webhook():
             print(f"[webhook /render-podcast] spawn failed: {e}")
             raise HTTPException(status_code=500, detail=str(e)[:200])
         return {"success": True, "podcast_id": req.podcast_id}
+
+    @web.post("/assemble-podcast-multishot")
+    async def assemble_podcast_multishot_ep(
+        req: AssemblePodcastMultishotRequest,
+        x_webhook_secret: str = Header(None),
+    ):
+        """Join the blocks of a multi-shot podcast run (CPU, admin feature)."""
+        expected = os.environ.get("MODAL_WEBHOOK_SECRET")
+        if not expected or x_webhook_secret != expected:
+            raise HTTPException(status_code=401, detail="Unauthorized")
+        try:
+            await assemble_podcast_multishot.spawn.aio(req.run_id)
+        except Exception as e:
+            print(f"[webhook /assemble-podcast-multishot] spawn failed: {e}")
+            raise HTTPException(status_code=500, detail=str(e)[:200])
+        return {"success": True, "run_id": req.run_id}
 
     @web.post("/trim-base-clip")
     async def trim_base_clip_ep(req: TrimBaseClipRequest, x_webhook_secret: str = Header(None)):
