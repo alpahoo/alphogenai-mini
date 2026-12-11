@@ -10,6 +10,23 @@ Format :
 
 ## Risques & dette
 
+### [R-HW1] Podcast multi-plans HappyWan (admin, désactivé) — `severity: medium` · `status: open`
+- Contexte (2026-12-11, Claude) : route `/api/admin/podcast-multishot`, page admin, migration
+  `20261212_create_podcast_multishot.sql` (**appliquée en prod le 2026-12-12**, MCP `apply_migration`, `qbrpzmuedfugbhoeytdj` ; vérifié : RLS on, 0 politique, anon/authenticated sans accès, service_role OK, triggers OK ; advisors : seulement l'INFO attendu `rls_enabled_no_policy` sur les 2 tables, même modèle que `comfy_*`), fonction Modal CPU additive.
+- Fournisseur : fal.ai par défaut, ou Kie.ai avec `HAPPYWAN_PROVIDER=kie` + `KIE_API_KEY`
+  (`lib/happywan-kie.ts`, ajouté le 2026-12-11 pour utiliser des crédits Kie déjà payés).
+  Kie renvoie ses erreurs en HTTP 200 avec un `code` (402 = crédits insuffisants, non facturé) ;
+  domaine des vidéos Kie non documenté → toute adresse https publique acceptée (IP, localhost,
+  .internal refusés), à resserrer après le premier essai réel. Fichiers Kie effacés à 14 j :
+  copie R2 immédiate au poll.
+- MuAPI ajouté le 2026-12-11 (`HAPPYWAN_PROVIDER=muapi` + `MUAPI_API_KEY`, `lib/happywan-muapi.ts`,
+  schéma lu dans api.muapi.ai/openapi.json) : résolution forcée à "480p" (défaut MuAPI 720p),
+  débit à la fin, tâches échouées remboursées ; champ d'erreur et domaine des vidéos non documentés.
+  Essai payant réel 2026-12-12 (1 bloc 10 s, 0,50 $ exact, 282 s, vidéo sur cdn.muapi.ai) →
+  **MuAPI = fournisseur par défaut** (décision user) ; fal/Kie restent sélectionnables.
+- Risque / impact : dépense fal.ai, Kie.ai ou MuAPI ; fusionner `main` déploie Modal en production.
+- Décision attendue : `MUAPI_API_KEY` (Secret) dans Vercel, `PODCAST_HAPPYWAN_ENABLED=true`, puis essai payant d'un bloc.
+
 ### [R-030] Route voiceover exposait l'erreur interne au client — `severity: low` · `status: resolved`
 - Contexte (2026-07-04, Claude) : le fallback mux de `app/api/jobs/[id]/voiceover/route.ts` renvoyait
   `error: "Voice-over mux failed: <errMsg brut>"` + un champ `raw_error` (erreur interne exposée au client).
