@@ -6,7 +6,13 @@ import { Loader2, Podcast, Upload } from "lucide-react";
 const API = "/api/admin/podcast-multishot";
 const POLL_MS = 15_000;
 
-type PodcastItem = { id: string; title: string | null; language: string; aspect_ratio: string };
+type PodcastItem = { id: string; title: string | null; language: string; aspect_ratio: string; created_at?: string };
+
+/** Many podcasts share the default title: the creation date tells them apart. */
+const created = (iso?: string) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "";
+};
 type RunItem = { id: string; podcast_id: string; status: string };
 type Quote = {
   total_seconds: number; total_cents: number; max_cents: number; within_cap: boolean;
@@ -146,7 +152,11 @@ export default function PodcastMultishotPage() {
           <label className="grid gap-1 text-sm"><span className="font-medium">Podcast (voices already generated)</span>
             <select className={input} value={form.podcast_id} onChange={(e) => edit("podcast_id", e.target.value)}>
               <option value="">Choose…</option>
-              {podcasts.map((p) => <option key={p.id} value={p.id}>{p.title || p.id} · {p.language} · {p.aspect_ratio}</option>)}
+              {podcasts.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {[p.title || p.id, created(p.created_at), p.language, p.aspect_ratio].filter(Boolean).join(" · ")}
+                </option>
+              ))}
             </select>
           </label>
           {IMAGES.map(([key, label]) => (
