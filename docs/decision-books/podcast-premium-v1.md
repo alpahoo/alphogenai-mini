@@ -6,6 +6,10 @@
 
 Date de validation : **15 juillet 2026**
 
+> **Gel levé par le propriétaire le 11 décembre 2026**, uniquement pour ajouter un mode
+> « podcast multi-plans » (HappyWan sur fal.ai) réservé à l'admin et désactivé par défaut.
+> Le parcours V1 décrit ici et le rendu des clients ne changent pas.
+
 ## Objectif
 
 Créer automatiquement un **podcast vidéo premium à deux intervenants** (talking-head

@@ -231,6 +231,24 @@ export async function triggerRenderPodcast(podcastId: string): Promise<void> {
 }
 
 /**
+ * Join the ready blocks of a multi-shot podcast run on Modal (CPU). Fire-and-forget:
+ * Modal reads the block URLs server-side and writes final_url + status on the run.
+ */
+export async function triggerAssemblePodcastMultishot(runId: string): Promise<void> {
+  if (!secret()) throw new Error("MODAL_WEBHOOK_SECRET not configured");
+  const res = await fetch(`${modalBase()}/assemble-podcast-multishot`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-webhook-secret": secret() },
+    body: JSON.stringify({ run_id: runId }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) {
+    const detail = await res.text().catch(() => res.statusText);
+    throw new Error(`Modal /assemble-podcast-multishot ${res.status}: ${detail.slice(0, 200)}`);
+  }
+}
+
+/**
  * Physically trim a persona base clip to a segment's audio length on Modal
  * (T-1144b). HeyGen requires audio/video within ±15% and its end_time hint is
  * insufficient; Vercel can't run ffmpeg reliably, so Modal (which has ffmpeg)
