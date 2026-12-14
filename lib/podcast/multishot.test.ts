@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assignShots, buildBlockPrompt, costCents, pickVoiceSample, planBlocks, planSeconds, type DialogueLine, type SpeakerRole } from "./multishot";
+import { assignShots, buildBlockPrompt, cleanLineText, costCents, estimateSeconds, layoutBlock, pickVoiceSample, planBlocks, planSeconds, type DialogueLine, type SpeakerRole } from "./multishot";
 import { mp3DurationSeconds } from "./mp3-duration";
 
 const line = (role: SpeakerRole, seconds: number, text = "Bonjour"): DialogueLine =>
@@ -33,6 +33,29 @@ describe("planBlocks", () => {
   });
 });
 
+describe("editing a line", () => {
+  it("keeps the pace of the recorded voice and ignores punctuation", () => {
+    const original = { text: "Bonjour à tous", seconds: 2.4 };
+    expect(estimateSeconds(original, original.text)).toBe(2.4);
+    expect(estimateSeconds(original, "Bonjour à tous, et bienvenue à toutes et à tous")).toBeCloseTo(2.4 * 37 / 12, 1);
+    expect(estimateSeconds(original, "Bonjour à tous !!!")).toBe(2.4);
+    expect(estimateSeconds(original, "Oui")).toBe(0.8);
+  });
+  it("lays out a rewritten block and refuses one past the model limit", () => {
+    const lines = [{ ...line("host", 5), shot: "wide" as const }, { ...line("guest", 6), shot: "guest" as const }];
+    const block = layoutBlock(2, lines);
+    expect(block).toMatchObject({ index: 2, seconds: 12 });
+    expect(block.lines[1].end).toBeCloseTo(12, 6);
+    expect(() => layoutBlock(0, [{ ...line("host", 46), shot: "wide" }])).toThrow(/Block 1 would last 47 s.*Shorten/);
+  });
+  it("cleans typed text and refuses empty or huge lines", () => {
+    expect(cleanLineText("  deux\n lignes ", "Line 1")).toBe("deux lignes");
+    expect(() => cleanLineText("   ", "Line 2")).toThrow(/Line 2 is empty/);
+    expect(() => cleanLineText("x".repeat(601), "Line 3")).toThrow(/too long/);
+    expect(() => cleanLineText(42, "Line 4")).toThrow(/empty/);
+  });
+});
+
 describe("assignShots", () => {
   it("cuts at every line, including when one person speaks twice", () => {
     for (const roles of [["host", "guest", "host", "guest"], ["host", "host", "host", "guest"], ["guest", "guest"]] as SpeakerRole[][]) {
@@ -51,10 +74,16 @@ describe("buildBlockPrompt", () => {
     const block = planBlocks([line("host", 3, 'Il a dit "oui"\nhier'), line("guest", 3, "Vraiment ?"), line("host", 3, "Oui")], 30)[0];
     const prompt = buildBlockPrompt(block, cast);
     expect(prompt).toContain("\"Il a dit 'oui' hier\"");
-    expect(prompt).toMatch(/frontal close-up of Julie exactly as Image 3.*voice from Audio 2: "Vraiment \?"/);
+    expect(prompt).toMatch(/frontal close-up of Julie \(on the right\) exactly as Image 3.*voice of Audio 2, answering Paul.*"Vraiment \?"/);
     expect(prompt).toContain("straight into the lens");
     expect(prompt).toContain("Both speak French");
     expect(prompt).toContain("Paul is the person on the left (navy jacket)");
+  });
+  it("ties each voice to its face from the first word, and lets the listener react", () => {
+    const block = planBlocks([line("host", 3, "Bonjour"), line("guest", 3, "Salut")], 30)[0];
+    const prompt = buildBlockPrompt(block, cast);
+    expect(prompt).toMatch(/wide shot exactly as Image 1.*Paul \(on the left, navy jacket\) speaks to the lens with the voice of Audio 1: "Bonjour" Only Paul's lips move\. Julie listens and reacts naturally/);
+    expect(prompt).toContain("never swap them: every line of Paul is in the voice of Audio 1, every line of Julie in the voice of Audio 2, from the very first word");
   });
 });
 

@@ -34,6 +34,13 @@ Format :
   `GET /api/v1/key/info` (gratuit) → bandeau sur la page + envoi refusé ; une image n'est jamais
   acceptée comme bloc vidéo (MuAPI et garde générique dans le poll de la route).
 
+- 14/12/2026 (branche `feat/podcast-multishot-edit-lines`) : texte modifiable sans migration — le plan
+  (répliques, plans, durées) et la distribution sont stockés dans `podcast_multishot_runs.inputs` (JSONB) ;
+  action `edit_block` (gratuite, bloc planned/failed/ready seulement, verrou statut+attempt) recalcule durée
+  et prompt ; `continue` accepte `only_next`. Durée d'une réplique modifiée = estimée au prorata des lettres
+  de l'enregistrement d'origine. Prompt : prénoms + apparences, consigne « never swap the voices », réactions
+  de l'auditeur. Les runs antérieurs restent en lecture seule.
+
 ### [R-030] Route voiceover exposait l'erreur interne au client — `severity: low` · `status: resolved`
 - Contexte (2026-07-04, Claude) : le fallback mux de `app/api/jobs/[id]/voiceover/route.ts` renvoyait
   `error: "Voice-over mux failed: <errMsg brut>"` + un champ `raw_error` (erreur interne exposée au client).

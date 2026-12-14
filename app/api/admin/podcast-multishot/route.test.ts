@@ -384,3 +384,78 @@ describe("with MuAPI, the default provider", () => {
     expect(downloadAndUploadToR2).not.toHaveBeenCalled();
   });
 });
+
+describe("changing the text before paying", () => {
+  const looks = { host_look: "man, navy turtleneck", guest_look: "woman, curly hair" };
+
+  it("warns when the hosts have no look or a generic name, without blocking", async () => {
+    const plain = await post({ action: "quote", ...form });
+    expect(plain.status).toBe(200);
+    expect(plain.body.warnings).toEqual([expect.stringContaining("Describe both hosts")]);
+    db.podcast_speakers[0].name = "Host";
+    const generic = await post({ action: "quote", ...form, ...looks });
+    expect(generic.body.warnings).toEqual([expect.stringContaining("real first names")]);
+    const named = await post({ action: "quote", ...form, ...looks, host_name: "Paul" });
+    expect(named.body).toMatchObject({ warnings: [], host_name: "Paul" });
+    expect(named.body.blocks[0].prompt).toContain("Paul is the person on the left (man, navy turtleneck)");
+  });
+
+  it("re-prices a line rewritten before the start, and keeps the recorded voice samples", async () => {
+    const before = await post({ action: "quote", ...form });
+    const longer = "Réplique zéro, un peu plus longue";
+    const after = await post({ action: "quote", ...form, line_texts: { seg0: longer } });
+    expect(after.body.blocks[0].lines[0]).toMatchObject({ id: "seg0", text: longer });
+    expect(after.body.total_cents).toBeGreaterThan(before.body.total_cents);
+    expect((await post({ action: "quote", ...form, line_texts: { seg0: "  " } })).status).toBe(400);
+
+    await post({ action: "start", ...form, line_texts: { seg0: longer }, confirm_cents: after.body.total_cents });
+    expect((submits[0].prompt as string)).toContain(longer);
+    expect(run().inputs).toMatchObject({ audioUrls: ["https://cdn.test/0.mp3", "https://cdn.test/1.mp3"] });
+  });
+
+  it("rewrites a planned block for free, then charges its new price", async () => {
+    const { runId } = await startRun();
+    await post({ action: "poll", run_id: runId });
+    const snap = (await post({ action: "poll", run_id: runId })).body;
+    const second = snap.blocks[1];
+    expect(second).toMatchObject({ status: "planned", editable: true });
+    const texts = second.lines.map(() => "Oui.");
+    texts[0] = "Ah bon, vraiment";
+
+    const edited = await post({ action: "edit_block", run_id: runId, block_index: 1, texts });
+    expect(edited.status).toBe(200);
+    expect(submits).toHaveLength(1); // nothing sent
+    const block = edited.body.blocks[1];
+    expect(block.lines[0].text).toBe(texts[0]);
+    expect(block.seconds).toBeLessThan(second.seconds);
+    expect(blocks()[1].prompt).toContain(texts[0]);
+
+    expect((await post({ action: "continue", run_id: runId, confirm_cents: second.cents })).status).toBe(409);
+    expect((await post({ action: "continue", run_id: runId, confirm_cents: block.cents })).status).toBe(200);
+    expect(submits[1].prompt).toContain(texts[0]);
+    expect(submits[1].duration).toBe(block.seconds);
+  });
+
+  it("refuses to rewrite a block being generated, a bad line count, or an old run", async () => {
+    const { runId, started } = await startRun();
+    const lines = started.body.blocks[0].lines;
+    expect(blocks()[0].status).toBe("processing");
+    expect((await post({ action: "edit_block", run_id: runId, block_index: 0, texts: lines.map(() => "x") })).status).toBe(409);
+    expect((await post({ action: "edit_block", run_id: runId, block_index: 1, texts: ["seule"] })).status).toBe(400);
+    delete (run().inputs as Row).plan;
+    expect((await post({ action: "edit_block", run_id: runId, block_index: 1, texts: ["x"] })).status).toBe(409);
+  });
+
+  it("can pay for the next block only", async () => {
+    const small = { ...form, block_seconds: 15 };
+    const q = (await post({ action: "quote", ...small })).body;
+    expect(q.blocks.length).toBeGreaterThan(2);
+    const started = await post({ action: "start", ...small, confirm_cents: q.total_cents });
+    const id = started.body.run.id;
+    await post({ action: "poll", run_id: id });
+    const res = await post({ action: "continue", run_id: id, only_next: true, confirm_cents: q.blocks[1].cents });
+    expect(res.status).toBe(200);
+    expect(submits).toHaveLength(2);
+    expect(res.body.blocks.filter((b: { status: string }) => b.status === "planned")).toHaveLength(q.blocks.length - 2);
+  });
+});
