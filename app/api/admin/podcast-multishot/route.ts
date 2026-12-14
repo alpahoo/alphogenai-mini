@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { downloadAndUploadToR2 } from "@/lib/r2";
 import { triggerAssemblePodcastMultishot } from "@/lib/modal-client";
 import { HappyWanSubmitError, happyWanProvider, pollHappyWan, submitHappyWan } from "@/lib/happywan-client";
+import { looksLikeImage, muapiKeyIsTest } from "@/lib/happywan-muapi";
 import { mp3DurationSeconds } from "@/lib/podcast/mp3-duration";
 import {
   BLOCK_CHOICES,
@@ -118,7 +119,11 @@ export async function GET(request: NextRequest) {
       .from(RUNS).select("id,podcast_id,status,created_at").eq("user_id", auth.user.id)
       .order("created_at", { ascending: false }).limit(30);
     if (runsError) throw runsError;
-    return NextResponse.json({ enabled: true, provider: happyWanProvider(), podcasts: podcasts ?? [], runs: runs ?? [], max_cents: maxCents() });
+    const provider = happyWanProvider();
+    const warning = provider === "muapi" && (await muapiKeyIsTest()) === true
+      ? "MUAPI_API_KEY is a MuAPI TEST key: it returns a fake image instead of a video. Put the real key in Vercel and redeploy. Nothing will be sent until then."
+      : null;
+    return NextResponse.json({ enabled: true, provider, provider_warning: warning, podcasts: podcasts ?? [], runs: runs ?? [], max_cents: maxCents() });
   } catch (e) { return failure(e); }
 }
 
@@ -374,6 +379,10 @@ async function poll(service: Service, run: RunRow) {
     if (block.status !== "processing" || downloads >= 2) continue;
     try {
       const result = await pollHappyWan({ statusUrl: block.status_url ?? "", responseUrl: block.response_url ?? "" });
+      if (result.status === "ready" && looksLikeImage(result.videoUrl)) {
+        await mark({ status: "failed", error_message: "The provider returned an image, not a video." });
+        continue;
+      }
       if (result.status === "failed") await mark({ status: "failed", error_message: result.error });
       if (result.status === "ready") {
         downloads += 1;

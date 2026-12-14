@@ -49,6 +49,7 @@ const PROVIDER_NAMES: Record<string, string> = { fal: "fal.ai", kie: "Kie.ai", m
 export default function PodcastMultishotPage() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [provider, setProvider] = useState<string>("muapi");
+  const [providerWarning, setProviderWarning] = useState<string | null>(null);
   const [podcasts, setPodcasts] = useState<PodcastItem[]>([]);
   const [runs, setRuns] = useState<RunItem[]>([]);
   const [form, setForm] = useState({
@@ -71,7 +72,8 @@ export default function PodcastMultishotPage() {
   }, []);
 
   const loadList = useCallback(async () => {
-    const list = await call<{ enabled: boolean; provider?: string; podcasts: PodcastItem[]; runs?: RunItem[] }>();
+    const list = await call<{ enabled: boolean; provider?: string; provider_warning?: string | null; podcasts: PodcastItem[]; runs?: RunItem[] }>();
+    setProviderWarning(list.provider_warning ?? null);
     setEnabled(list.enabled);
     if (list.provider) setProvider(list.provider);
     setPodcasts(list.podcasts);
@@ -145,6 +147,7 @@ export default function PodcastMultishotPage() {
         </p>
       </div>
 
+      {providerWarning && <p role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-sm">{providerWarning}</p>}
       {error && <p role="alert" className="rounded-md border border-red-500/40 bg-red-500/10 px-4 py-2 text-sm">{error}</p>}
 
       {!snap && (
