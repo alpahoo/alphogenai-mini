@@ -1,17 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pollHappyWan, submitHappyWan } from "./happywan-client";
+import { looksLikeImage, resetMuapiKeyCache } from "./happywan-muapi";
 
 const RESULT = "https://api.muapi.ai/api/v1/predictions/req-1/result";
 const input = { prompt: "Image 1 wide. Audio 2 voice.", imageUrls: ["https://i"], audioUrls: ["https://a"], seconds: 10, aspectRatio: "16:9" as const };
 const task = { statusUrl: RESULT, responseUrl: RESULT };
 const fetchMock = vi.fn();
+let keyIsTest: boolean | "down" = false;
+const keyInfoCalls = vi.fn();
+/** /key/info is answered here, so fetchMock only sees the generation calls. */
+const routedFetch = (url: string, init?: RequestInit) => {
+  if (url === "https://api.muapi.ai/api/v1/key/info") {
+    keyInfoCalls(init);
+    return Promise.resolve(keyIsTest === "down" ? new Response("", { status: 503 }) : new Response(JSON.stringify({ is_test: keyIsTest })));
+  }
+  return fetchMock(url, init);
+};
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 beforeEach(() => {
   vi.stubEnv("HAPPYWAN_PROVIDER", "muapi");
   vi.stubEnv("MUAPI_API_KEY", "mu-test");
-  vi.stubGlobal("fetch", fetchMock);
-  fetchMock.mockReset();
+  vi.stubGlobal("fetch", routedFetch);
+  fetchMock.mockReset(); keyInfoCalls.mockReset(); keyIsTest = false; resetMuapiKeyCache();
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -39,6 +50,20 @@ describe("submitHappyWan with HAPPYWAN_PROVIDER=muapi", () => {
     await expect(submitHappyWan(input)).rejects.toMatchObject({ charged: "unknown" });
     fetchMock.mockResolvedValueOnce(json({ request_id: "../../evil" }));
     await expect(submitHappyWan(input)).rejects.toMatchObject({ charged: "unknown" });
+  });
+  it("refuses a MuAPI test key before sending (it only returns a fake image)", async () => {
+    keyIsTest = true;
+    await expect(submitHappyWan(input)).rejects.toMatchObject({ charged: "no", message: expect.stringContaining("TEST key") });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(keyInfoCalls.mock.calls[0][0].headers["x-api-key"]).toBe("mu-test");
+  });
+  it("still sends when the key check is unavailable, and checks a key only once", async () => {
+    keyIsTest = "down";
+    fetchMock.mockImplementation(async () => json({ request_id: "req-1" }));
+    await expect(submitHappyWan(input)).resolves.toMatchObject({ requestId: "req-1" });
+    keyIsTest = false;
+    await submitHappyWan(input); await submitHappyWan(input);
+    expect(keyInfoCalls).toHaveBeenCalledTimes(2); // "down" is not cached, the answer is
   });
   it("sends nothing without a key", async () => {
     vi.stubEnv("MUAPI_API_KEY", "");
@@ -70,6 +95,13 @@ describe("pollHappyWan on a MuAPI task", () => {
       fetchMock.mockResolvedValueOnce(json({}, status));
       await expect(pollHappyWan(task)).rejects.toThrow();
     }
+  });
+  it("never accepts an image as a video block", async () => {
+    fetchMock.mockResolvedValueOnce(json({ status: "completed", outputs: ["https://cdn.muapi.ai/assets/fac35a2c.avif"] }));
+    expect(await pollHappyWan(task)).toMatchObject({ status: "failed", error: expect.stringContaining("image") });
+    expect(looksLikeImage("https://cdn.muapi.ai/a/b.PNG?x=1")).toBe(true);
+    expect(looksLikeImage("https://cdn.muapi.ai/a/b.mp4")).toBe(false);
+    expect(looksLikeImage("https://cdn.muapi.ai/a/avif-video")).toBe(false);
   });
   it("never sends the key elsewhere, and refuses a private video address", async () => {
     await expect(pollHappyWan({ statusUrl: "https://api.muapi.ai/api/v1/keys", responseUrl: "" })).rejects.toThrow();

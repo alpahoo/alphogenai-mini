@@ -6,7 +6,10 @@
  *  - the prompt names references "Image1" / "Audio1", without a space;
  *  - poll: GET /api/v1/predictions/{id}/result, status queued | pending |
  *    processing | completed | failed | cancelled, video in `outputs[0]`;
- *  - costs are debited on completion, failed tasks are refunded.
+ *  - costs are debited on completion, failed tasks are refunded;
+ *  - a TEST key ("is_test", GET /api/v1/key/info) returns the same mock image
+ *    for every request, at no cost: seen in production on 2026-12-13. Such a
+ *    key is refused before sending, and an image is never accepted as a block.
  */
 import { HappyWanSubmitError, compactReferenceNames, isPublicHttps, type HappyWanInput, type HappyWanPoll, type HappyWanTask } from "./happywan-types";
 
@@ -20,6 +23,37 @@ function headers(): Record<string, string> {
   return { "x-api-key": key, "Content-Type": "application/json" };
 }
 
+/** Extensions MuAPI uses for images. A video block must never be one of these. */
+const IMAGE_EXTENSION = /\.(avif|png|jpe?g|webp|gif|bmp|heic|svg)$/i;
+
+export function looksLikeImage(url: string): boolean {
+  try { return IMAGE_EXTENSION.test(new URL(url).pathname); } catch { return false; }
+}
+
+/**
+ * true = test key (mock outputs), false = real key, null = could not tell.
+ * Free call. Cached for the life of the server instance, per key.
+ */
+const keyKindCache = new Map<string, boolean>();
+export async function muapiKeyIsTest(): Promise<boolean | null> {
+  const key = process.env.MUAPI_API_KEY;
+  if (!key) return null;
+  if (keyKindCache.has(key)) return keyKindCache.get(key)!;
+  try {
+    const res = await fetch(`${API_ORIGIN}/api/v1/key/info`, {
+      headers: { "x-api-key": key }, cache: "no-store", signal: AbortSignal.timeout(8_000),
+    });
+    if (!res.ok) return null;
+    const body = await res.json().catch(() => null) as { is_test?: unknown } | null;
+    if (typeof body?.is_test !== "boolean") return null;
+    keyKindCache.set(key, body.is_test);
+    return body.is_test;
+  } catch { return null; }
+}
+
+/** Test hook. */
+export function resetMuapiKeyCache() { keyKindCache.clear(); }
+
 export function isMuapiTask(statusUrl: string): boolean {
   try {
     const url = new URL(statusUrl);
@@ -29,6 +63,12 @@ export function isMuapiTask(statusUrl: string): boolean {
 
 export async function submitMuapi(input: HappyWanInput): Promise<HappyWanTask> {
   const auth = headers();
+  if ((await muapiKeyIsTest()) === true) {
+    throw new HappyWanSubmitError(
+      "MUAPI_API_KEY is a MuAPI TEST key: it returns a fake image instead of a video. Put the real (production) key in Vercel and redeploy.",
+      "no",
+    );
+  }
   let res: Response;
   try {
     res = await fetch(SUBMIT_URL, {
@@ -85,5 +125,8 @@ export async function pollMuapi(statusUrl: string): Promise<HappyWanPoll> {
   const outputs = Array.isArray(body.outputs) ? body.outputs : [];
   const videoUrl = outputs.find((u): u is string => typeof u === "string");
   if (!videoUrl || !isPublicHttps(videoUrl)) return { status: "failed", error: "MuAPI returned no usable video address" };
+  if (looksLikeImage(videoUrl)) {
+    return { status: "failed", error: "MuAPI returned an image, not a video (a test key does this). Nothing usable to keep." };
+  }
   return { status: "ready", videoUrl };
 }

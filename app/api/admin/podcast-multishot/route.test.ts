@@ -5,6 +5,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { downloadAndUploadToR2 } from "@/lib/r2";
 import { triggerAssemblePodcastMultishot } from "@/lib/modal-client";
 import { GET, POST } from "./route";
+import { resetMuapiKeyCache } from "@/lib/happywan-muapi";
 
 vi.mock("../middleware", () => ({ requireAdmin: vi.fn() }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: vi.fn() }));
@@ -335,19 +336,23 @@ describe("with Kie.ai as the provider", () => {
 
 describe("with MuAPI, the default provider", () => {
   let muStatus: string;
+  let muOutput: string;
+  let muTestKey: boolean;
   const muFetch = vi.fn(async (input: string, init?: RequestInit) => {
     if (input.startsWith("https://cdn.test/")) return new Response(audio);
+    if (input === "https://api.muapi.ai/api/v1/key/info") return json({ is_test: muTestKey });
     if (init?.method === "POST" && input === "https://api.muapi.ai/api/v1/happywan-reference-to-video") {
       submits.push(JSON.parse(String(init.body)));
       return json({ request_id: `m${submits.length}`, status: "processing" });
     }
     if (/^https:\/\/api\.muapi\.ai\/api\/v1\/predictions\/m\d+\/result$/.test(input)) {
-      return json(muStatus === "completed" ? { status: "completed", outputs: ["https://cdn.muapi.ai/v.mp4"] } : { status: muStatus });
+      return json(muStatus === "completed" ? { status: "completed", outputs: [muOutput] } : { status: muStatus });
     }
     throw new Error(`Unexpected call: ${input}`);
   });
   beforeEach(() => {
-    muStatus = "processing";
+    muStatus = "processing"; muOutput = "https://cdn.muapi.ai/v.mp4"; muTestKey = false;
+    resetMuapiKeyCache();
     vi.stubEnv("HAPPYWAN_PROVIDER", "");
     vi.stubEnv("MUAPI_API_KEY", "mu-key");
     vi.stubEnv("FAL_KEY", "");
@@ -361,6 +366,21 @@ describe("with MuAPI, the default provider", () => {
     muStatus = "completed";
     await post({ action: "poll", run_id: runId });
     expect(downloadAndUploadToR2).toHaveBeenCalledWith("https://cdn.muapi.ai/v.mp4", `podcast/multishot/${runId}/0-1.mp4`);
-    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).provider).toBe("muapi");
+    expect((await (await GET({ url: "http://localhost/x" } as never)).json())).toMatchObject({ provider: "muapi", provider_warning: null });
+  });
+  it("warns on the page and sends nothing with a MuAPI test key", async () => {
+    muTestKey = true;
+    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).provider_warning).toContain("TEST key");
+    await startRun();
+    expect(submits).toHaveLength(0);
+    expect(blocks()[0].status).toBe("failed");
+    expect(run().reserved_cents).toBe(0);
+  });
+  it("marks a block failed when the provider sends back an image", async () => {
+    const { runId } = await startRun();
+    muStatus = "completed"; muOutput = "https://cdn.muapi.ai/assets/fac35a2c.avif";
+    await post({ action: "poll", run_id: runId });
+    expect(blocks()[0]).toMatchObject({ status: "failed", video_url: null });
+    expect(downloadAndUploadToR2).not.toHaveBeenCalled();
   });
 });

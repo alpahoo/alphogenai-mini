@@ -28,6 +28,12 @@ Format :
 - Vercel (2026-12-12) : `PODCAST_HAPPYWAN_ENABLED` ajoutée (Prod+Preview) ; `MUAPI_API_KEY` existante (02/08) confirmée par l'user comme vraie clé (pas sandbox).
 - Décision attendue : `PODCAST_HAPPYWAN_ENABLED=true`, puis essai payant d'un bloc.
 
+- Incident 2026-12-13 (1er épisode prod, run `530598c6`) : `MUAPI_API_KEY` de Vercel = clé de TEST
+  MuAPI → 4 blocs « ready » = même image AVIF factice (coût 0 $), assemblage ffmpeg en échec (pas
+  d'audio). Correctif (branche `fix/podcast-multishot-muapi-output`) : clé de test détectée via
+  `GET /api/v1/key/info` (gratuit) → bandeau sur la page + envoi refusé ; une image n'est jamais
+  acceptée comme bloc vidéo (MuAPI et garde générique dans le poll de la route).
+
 ### [R-030] Route voiceover exposait l'erreur interne au client — `severity: low` · `status: resolved`
 - Contexte (2026-07-04, Claude) : le fallback mux de `app/api/jobs/[id]/voiceover/route.ts` renvoyait
   `error: "Voice-over mux failed: <errMsg brut>"` + un champ `raw_error` (erreur interne exposée au client).
