@@ -22,7 +22,7 @@ type Quote = {
 };
 type Block = {
   index: number; seconds: number; cents: number; status: string; video_url: string | null; error: string | null;
-  lines?: Line[] | null; editable?: boolean;
+  lines?: Line[] | null; editable?: boolean; text_changed?: boolean;
 };
 type Snapshot = {
   run: { id: string; podcast_id: string; status: string; reserved_cents: number; max_cents: number; final_url: string | null; error: string | null };
@@ -148,7 +148,9 @@ export default function PodcastMultishotPage() {
   }
 
   const first = snap?.blocks[0];
-  const planned = snap?.blocks.filter((b) => b.status === "planned") ?? [];
+  // Same order as the server: blocks edited after their video are redone first.
+  const planned = [...(snap?.blocks.filter((b) => b.text_changed) ?? []), ...(snap?.blocks.filter((b) => b.status === "planned") ?? [])];
+  const payLabel = (b: Block) => (b.text_changed ? `Redo block ${b.index + 1} with the new text` : `Pay for block ${b.index + 1}`);
   const restCents = planned.reduce((sum, b) => sum + b.cents, 0);
   const allReady = !!snap && snap.blocks.length > 0 && snap.blocks.every((b) => b.status === "ready");
   const active = snap?.run.status === "active";
@@ -280,6 +282,7 @@ export default function PodcastMultishotPage() {
                 )}
               </div>
               {b.error && <p className="text-red-400">{b.error}</p>}
+              {b.text_changed && <p className="text-amber-400">The text below has changed: this video still has the old text. Redo it to use the new one.</p>}
               {b.video_url && <video className="w-full rounded-md" src={b.video_url} controls preload="metadata" />}
               {b.lines && !drafts[b.index] && (
                 <div className="grid gap-1">
@@ -312,7 +315,7 @@ export default function PodcastMultishotPage() {
                     <button className={quiet} disabled={busy} onClick={() => setDrafts((d) => { const next = { ...d }; delete next[b.index]; return next; })}>Cancel</button>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    {b.status === "planned" ? "The duration and price are updated when you save." : "Saved text is used when you press Redo; the current video stays until then."}
+                    {b.status === "planned" ? "The duration and price are updated when you save." : "After saving, the block is redone with the new text when you pay for it; the current video stays until then."}
                   </p>
                 </div>
               )}
@@ -321,12 +324,12 @@ export default function PodcastMultishotPage() {
           <div className="flex flex-wrap gap-2">
             {active && first?.status === "ready" && planned.length > 1 && (
               <button className={quiet} disabled={busy || Object.keys(drafts).length > 0} onClick={() => runAction({ action: "continue", only_next: true, confirm_cents: planned[0].cents })}>
-                Pay for block {planned[0].index + 1} only ({usd(planned[0].cents)})
+                {payLabel(planned[0])} only ({usd(planned[0].cents)})
               </button>
             )}
             {active && first?.status === "ready" && planned.length > 0 && (
               <button className={button} disabled={busy || Object.keys(drafts).length > 0} onClick={() => runAction({ action: "continue", confirm_cents: restCents })}>
-                {planned.length === 1 ? `Pay for block ${planned[0].index + 1} (${usd(restCents)})` : `Pay for the other ${planned.length} (${usd(restCents)})`}
+                {planned.length === 1 ? `${payLabel(planned[0])} (${usd(restCents)})` : `Pay for these ${planned.length} blocks (${usd(restCents)})`}
               </button>
             )}
             {(active || snap.run.status === "failed" || snap.run.status === "assembling") && allReady && (

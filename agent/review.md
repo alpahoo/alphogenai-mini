@@ -41,6 +41,12 @@ Format :
   de l'enregistrement d'origine. Prompt : prénoms + apparences, consigne « never swap the voices », réactions
   de l'auditeur. Les runs antérieurs restent en lecture seule.
 
+- 14/12/2026 (branche `feat/podcast-multishot-redo-edited`) : un bloc `ready` dont le texte est modifié
+  reste avec son ancienne vidéo mais porte `text_changed` (dans `inputs.plan`, sans migration) ; `continue`
+  le renvoie en premier (avant les blocs `planned`), le drapeau tombe dès l'envoi (sauf refus du
+  fournisseur). Prompt : les animateurs se regardent en plan large, le gros plan parle surtout à l'objectif
+  avec des coups d'œil vers l'autre ; corps toujours face caméra, jamais de profil.
+
 ### [R-030] Route voiceover exposait l'erreur interne au client — `severity: low` · `status: resolved`
 - Contexte (2026-07-04, Claude) : le fallback mux de `app/api/jobs/[id]/voiceover/route.ts` renvoyait
   `error: "Voice-over mux failed: <errMsg brut>"` + un champ `raw_error` (erreur interne exposée au client).
