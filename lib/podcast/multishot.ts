@@ -170,16 +170,16 @@ export function buildBlockPrompt(block: PlannedBlock, cast: PromptCast): string 
     const time = `${line.start.toFixed(1)}-${line.end.toFixed(1)}s`;
     const reply = i > 0 && block.lines[i - 1].role !== line.role ? `, answering ${other.name}` : "";
     if (line.shot === "wide") {
-      return `${time}: wide shot exactly as Image 1, locked camera. ${tag(speaker)} speaks to the lens with the voice of Audio ${speaker.audio}${reply}: "${clean(line.text)}" Only ${speaker.name}'s lips move. ${other.name} listens and reacts naturally, a small nod, a light smile, mouth closed, eyes on the lens.`;
+      return `${time}: wide shot exactly as Image 1, locked camera. ${tag(speaker)} turns the head toward ${other.name} and talks to ${other.name} with the voice of Audio ${speaker.audio}${reply}, with a quick glance at the lens now and then: "${clean(line.text)}" Only ${speaker.name}'s lips move. ${other.name} turns the head toward ${speaker.name}, looks at ${speaker.name} and listens, a small nod, a light smile, mouth closed.`;
     }
-    return `${time}: frontal close-up of ${tag(speaker)} exactly as Image ${speaker.image}, locked camera. ${speaker.name} speaks to the lens with the voice of Audio ${speaker.audio}${reply}, lively face and natural head movement: "${clean(line.text)}"`;
+    return `${time}: frontal close-up of ${tag(speaker)} exactly as Image ${speaker.image}, locked camera. ${speaker.name} speaks with the voice of Audio ${speaker.audio}${reply}, mostly to the lens, glancing now and then toward ${other.name}, off-screen to the ${other.side} of the frame, lively face and natural head movement: "${clean(line.text)}"`;
   });
 
   return [
     `A ${block.seconds}-second photorealistic two-host video podcast.`,
     `Image 1 is the wide shot of the set with both hosts: ${who(people.host)}, ${who(people.guest)}.`,
     `Image 2 is the close-up framing of ${people.host.name}. Image 3 is the close-up framing of ${people.guest.name}.`,
-    "There is only one camera, straight in front of the hosts. In every shot the speaker faces the camera and looks straight into the lens, talking directly to the viewer, eyes locked on the lens from the first word to the last, exactly the gaze of Images 1, 2 and 3. No side angle, no three-quarter view, nobody looks off-camera.",
+    "There is only one camera, straight in front of the hosts, and it never moves. The hosts stay seated exactly where they are in the images, bodies facing the camera; only their heads and eyes turn. They are having a real conversation with each other: in the wide shot they look at each other while talking and listening; in a close-up the speaker talks mostly to the lens and glances at the other host now and then. Faces always stay clearly visible, never in profile, never turned away.",
     "Keep faces, clothes, background and warm light exactly as in the images.",
     `Audio 1 is the voice of ${people.host.name}, the person on the left. Audio 2 is the voice of ${people.guest.name}, the person on the right. Use them for the voices only and never swap them: every line of ${people.host.name} is in the voice of Audio 1, every line of ${people.guest.name} in the voice of Audio 2, from the very first word. Both speak ${language} and say only the quoted lines, word for word, tight lip sync.`,
     "A warm, lively conversation between two people who enjoy talking together: each line follows the previous one naturally, with a relaxed rhythm.",

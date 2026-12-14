@@ -62,7 +62,8 @@ interface RunInputs {
   audioUrls: string[];
   /** Absent on runs started before text editing existed: those stay read-only. */
   cast?: PromptCast;
-  plan?: { index: number; lines: StoredLine[] }[];
+  /** text_changed: the text was edited after this block's video was made, so the video is out of date. */
+  plan?: { index: number; lines: StoredLine[]; text_changed?: boolean }[];
 }
 
 interface RunRow {
@@ -330,7 +331,9 @@ async function continueRun(service: Service, run: RunRow, confirm: unknown, only
   mustBeActive(run);
   const blocks = await loadBlocks(service, run.id);
   if (blocks[0]?.status !== "ready") throw new HttpError(409, "Watch the first block before sending the others.");
-  const planned = blocks.filter((b) => b.status === "planned").slice(0, onlyNext ? 1 : undefined);
+  // Blocks whose text was edited after their video come first: they are redone with the new text.
+  const planned = [...blocks.filter((b) => b.status === "ready" && textChanged(run, b.block_index)), ...blocks.filter((b) => b.status === "planned")]
+    .slice(0, onlyNext ? 1 : undefined);
   if (planned.length === 0) throw new HttpError(409, "Every block has already been sent.");
   const cents = planned.reduce((sum, b) => sum + costCents(b.seconds, run.cents_per_second), 0);
   if (confirm !== cents) throw new HttpError(409, `The price is ${usd(cents)}. Confirm this amount to continue.`);
@@ -380,6 +383,7 @@ async function sendBlock(service: Service, run: RunRow, block: BlockRow): Promis
       seconds: block.seconds, aspectRatio: run.aspect_ratio,
     });
     await mark({ status: "processing", request_id: task.requestId, status_url: task.statusUrl, response_url: task.responseUrl });
+    await clearTextChanged(service, run.id, block.block_index);
     return "sent";
   } catch (e) {
     const refused = e instanceof HappyWanSubmitError && e.charged === "no";
@@ -389,6 +393,7 @@ async function sendBlock(service: Service, run: RunRow, block: BlockRow): Promis
       error_message: (e instanceof Error ? e.message : String(e)).slice(0, 500),
     });
     if (refused) await moveReserved(service, run.id, -cents);
+    else await clearTextChanged(service, run.id, block.block_index);
     return "stopped";
   }
 }
@@ -437,9 +442,24 @@ async function editBlock(service: Service, run: RunRow, body: Record<string, unk
     .select("id").maybeSingle();
   if (error) throw error;
   if (!saved) throw new HttpError(409, "This block has just changed: reload and try again.");
-  const nextPlan = plan!.map((b) => (b.index === stored.index ? { index: b.index, lines: lines.map(storedLine) } : b));
+  const nextPlan = plan!.map((b) => (b.index === stored.index
+    ? { index: b.index, lines: lines.map(storedLine), text_changed: block.status === "ready" }
+    : b));
   const { error: runError } = await service.from(RUNS).update({ inputs: { ...run.inputs, plan: nextPlan } }).eq("id", run.id);
   if (runError) throw runError;
+}
+
+const textChanged = (run: RunRow, index: number) => !!run.inputs.plan?.find((p) => p.index === index)?.text_changed;
+
+/** The block has been sent again with its current text: its next video matches it. */
+async function clearTextChanged(service: Service, runId: string, index: number) {
+  const { data, error } = await service.from(RUNS).select("inputs").eq("id", runId).single();
+  if (error) throw error;
+  const inputs = data.inputs as RunInputs;
+  if (!inputs.plan?.some((p) => p.index === index && p.text_changed)) return;
+  const plan = inputs.plan.map((p) => (p.index === index ? { ...p, text_changed: false } : p));
+  const { error: saveError } = await service.from(RUNS).update({ inputs: { ...inputs, plan } }).eq("id", runId);
+  if (saveError) throw saveError;
 }
 
 async function poll(service: Service, run: RunRow) {
@@ -528,6 +548,7 @@ async function snapshot(service: Service, run: RunRow) {
         index: b.block_index, seconds: b.seconds, cents: costCents(b.seconds, run.cents_per_second),
         status: b.status, video_url: b.status === "ready" ? b.video_url : null, error: b.error_message,
         lines: lines?.map((l) => ({ role: l.role, shot: l.shot, text: l.text })) ?? null,
+        text_changed: b.status === "ready" && textChanged(run, b.block_index),
         editable: !!lines && !!run.inputs.cast && run.status === "active" && ["planned", "failed", "ready"].includes(b.status),
       };
     }),

@@ -75,14 +75,16 @@ describe("buildBlockPrompt", () => {
     const prompt = buildBlockPrompt(block, cast);
     expect(prompt).toContain("\"Il a dit 'oui' hier\"");
     expect(prompt).toMatch(/frontal close-up of Julie \(on the right\) exactly as Image 3.*voice of Audio 2, answering Paul.*"Vraiment \?"/);
-    expect(prompt).toContain("straight into the lens");
+    expect(prompt).toContain("they look at each other while talking and listening");
+    expect(prompt).toContain("never in profile");
+    expect(prompt).toMatch(/Julie \(on the right\) exactly as Image 3.*glancing now and then toward Paul, off-screen to the left of the frame/);
     expect(prompt).toContain("Both speak French");
     expect(prompt).toContain("Paul is the person on the left (navy jacket)");
   });
-  it("ties each voice to its face from the first word, and lets the listener react", () => {
+  it("ties each voice to its face from the first word, and has the hosts look at each other", () => {
     const block = planBlocks([line("host", 3, "Bonjour"), line("guest", 3, "Salut")], 30)[0];
     const prompt = buildBlockPrompt(block, cast);
-    expect(prompt).toMatch(/wide shot exactly as Image 1.*Paul \(on the left, navy jacket\) speaks to the lens with the voice of Audio 1: "Bonjour" Only Paul's lips move\. Julie listens and reacts naturally/);
+    expect(prompt).toMatch(/wide shot exactly as Image 1.*Paul \(on the left, navy jacket\) turns the head toward Julie and talks to Julie with the voice of Audio 1, .*"Bonjour" Only Paul's lips move\. Julie turns the head toward Paul, looks at Paul and listens/);
     expect(prompt).toContain("never swap them: every line of Paul is in the voice of Audio 1, every line of Julie in the voice of Audio 2, from the very first word");
   });
 });

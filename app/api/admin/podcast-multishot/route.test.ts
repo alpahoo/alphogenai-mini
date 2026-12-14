@@ -446,6 +446,29 @@ describe("changing the text before paying", () => {
     expect((await post({ action: "edit_block", run_id: runId, block_index: 1, texts: ["x"] })).status).toBe(409);
   });
 
+  it("redoes a block edited after its video before moving on, and flags it until then", async () => {
+    const small = { ...form, block_seconds: 15 };
+    const q = (await post({ action: "quote", ...small })).body;
+    const id = (await post({ action: "start", ...small, confirm_cents: q.total_cents })).body.run.id;
+    const ready = (await post({ action: "poll", run_id: id })).body.blocks[0];
+    expect(ready).toMatchObject({ status: "ready", editable: true, text_changed: false });
+    const texts = ready.lines.map(() => "Oui.");
+
+    const edited = (await post({ action: "edit_block", run_id: id, block_index: 0, texts })).body.blocks[0];
+    expect(edited).toMatchObject({ status: "ready", text_changed: true });
+    expect(edited.video_url).toBeTruthy(); // the paid video stays until the redo
+    expect(submits).toHaveLength(1);
+
+    // "Next block only" redoes block 1 with the new text, not block 2.
+    expect((await post({ action: "continue", run_id: id, only_next: true, confirm_cents: q.blocks[1].cents })).status).toBe(409);
+    const res = await post({ action: "continue", run_id: id, only_next: true, confirm_cents: edited.cents });
+    expect(res.status).toBe(200);
+    expect(submits).toHaveLength(2);
+    expect(submits[1].prompt).toContain('"Oui."');
+    expect(res.body.blocks[0]).toMatchObject({ status: "processing", text_changed: false });
+    expect(res.body.blocks[1].status).toBe("planned");
+  });
+
   it("can pay for the next block only", async () => {
     const small = { ...form, block_seconds: 15 };
     const q = (await post({ action: "quote", ...small })).body;
