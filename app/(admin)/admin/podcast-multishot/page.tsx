@@ -14,15 +14,23 @@ const created = (iso?: string) => {
   return d && !Number.isNaN(d.getTime()) ? d.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "";
 };
 type RunItem = { id: string; podcast_id: string; status: string };
+type Line = { id?: string; role: string; shot: string; text: string };
 type Quote = {
   total_seconds: number; total_cents: number; max_cents: number; within_cap: boolean;
-  blocks: { index: number; seconds: number; cents: number; prompt: string; lines: { role: string; shot: string; text: string }[] }[];
+  warnings?: string[]; host_name?: string; guest_name?: string;
+  blocks: { index: number; seconds: number; cents: number; prompt: string; lines: Line[] }[];
 };
-type Block = { index: number; seconds: number; cents: number; status: string; video_url: string | null; error: string | null };
+type Block = {
+  index: number; seconds: number; cents: number; status: string; video_url: string | null; error: string | null;
+  lines?: Line[] | null; editable?: boolean;
+};
 type Snapshot = {
   run: { id: string; podcast_id: string; status: string; reserved_cents: number; max_cents: number; final_url: string | null; error: string | null };
   blocks: Block[];
+  host_name?: string | null; guest_name?: string | null;
 };
+
+const SHOT_NAMES: Record<string, string> = { wide: "wide", host: "close-up", guest: "close-up" };
 
 const IMAGES = [
   ["wide_url", "Wide shot: both hosts, facing the camera"],
@@ -53,8 +61,13 @@ export default function PodcastMultishotPage() {
   const [podcasts, setPodcasts] = useState<PodcastItem[]>([]);
   const [runs, setRuns] = useState<RunItem[]>([]);
   const [form, setForm] = useState({
-    podcast_id: "", wide_url: "", host_url: "", guest_url: "", host_look: "", guest_look: "", block_seconds: 30,
+    podcast_id: "", wide_url: "", host_url: "", guest_url: "", host_name: "", guest_name: "", host_look: "", guest_look: "", block_seconds: 30,
   });
+  // Lines rewritten before the start, by line id. A change asks for a new free quote.
+  const [lineTexts, setLineTexts] = useState<Record<string, string>>({});
+  const [quoteStale, setQuoteStale] = useState(false);
+  // Lines being rewritten during a run, by block index.
+  const [drafts, setDrafts] = useState<Record<number, string[]>>({});
   const [quote, setQuote] = useState<Quote | null>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [busy, setBusy] = useState(false);
@@ -104,7 +117,10 @@ export default function PodcastMultishotPage() {
   const edit = (key: string, value: string | number) => {
     setForm((f) => ({ ...f, [key]: value }));
     setQuote(null); // the price on screen must match what will be sent
+    if (key === "podcast_id") setLineTexts({});
   };
+  const nameOf = (role: string, names: { host_name?: string | null; guest_name?: string | null }) =>
+    (role === "host" ? names.host_name : names.guest_name) || role;
 
   const upload = (key: string, file: File | undefined) => file && act(async () => {
     const data = new FormData();
@@ -173,11 +189,17 @@ export default function PodcastMultishotPage() {
               </div>
             </div>
           ))}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="grid gap-1 text-sm"><span className="font-medium">Host first name (left)</span>
+              <input className={input} maxLength={40} placeholder="Paul (blank: the podcast's name)" value={form.host_name} onChange={(e) => edit("host_name", e.target.value)} /></label>
+            <label className="grid gap-1 text-sm"><span className="font-medium">Guest first name (right)</span>
+              <input className={input} maxLength={40} placeholder="Julie (blank: the podcast's name)" value={form.guest_name} onChange={(e) => edit("guest_name", e.target.value)} /></label>
+          </div>
           <div className="grid gap-4 sm:grid-cols-3">
-            <label className="grid gap-1 text-sm"><span className="font-medium">Host, in a few words</span>
-              <input className={input} maxLength={160} placeholder="dark hair, navy jacket" value={form.host_look} onChange={(e) => edit("host_look", e.target.value)} /></label>
-            <label className="grid gap-1 text-sm"><span className="font-medium">Guest, in a few words</span>
-              <input className={input} maxLength={160} placeholder="blonde hair, cream jacket" value={form.guest_look} onChange={(e) => edit("guest_look", e.target.value)} /></label>
+            <label className="grid gap-1 text-sm"><span className="font-medium">Host, in a few words (English)</span>
+              <input className={input} maxLength={160} placeholder="man, short dark hair, navy turtleneck" value={form.host_look} onChange={(e) => edit("host_look", e.target.value)} /></label>
+            <label className="grid gap-1 text-sm"><span className="font-medium">Guest, in a few words (English)</span>
+              <input className={input} maxLength={160} placeholder="woman, long curly hair, olive top" value={form.guest_look} onChange={(e) => edit("guest_look", e.target.value)} /></label>
             <label className="grid gap-1 text-sm"><span className="font-medium">Longest block</span>
               <select className={input} value={form.block_seconds} onChange={(e) => edit("block_seconds", Number(e.target.value))}>
                 {[15, 30, 45].map((s) => <option key={s} value={s}>{s} seconds</option>)}
@@ -185,9 +207,10 @@ export default function PodcastMultishotPage() {
           </div>
           <button className={`${button} w-fit`} disabled={busy || !form.podcast_id} onClick={() => act(async () => {
             setQuote(null);
-            setQuote(await call<Quote>({ action: "quote", ...form }));
+            setQuote(await call<Quote>({ action: "quote", ...form, line_texts: lineTexts }));
+            setQuoteStale(false);
           })}>
-            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-label="Working" /> : "Get the price (free)"}
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-label="Working" /> : quoteStale ? "Update the price after your edits (free)" : "Get the price (free)"}
           </button>
 
           {quote && (
@@ -195,16 +218,24 @@ export default function PodcastMultishotPage() {
               <p className="font-medium">
                 {quote.total_seconds} s in {quote.blocks.length} block(s): {usd(quote.total_cents)} at list price (cap {usd(quote.max_cents)})
               </p>
+              {quote.warnings?.map((w) => <p key={w} role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">{w}</p>)}
+              <p className="text-muted-foreground">You can change the text of any line below, then update the price. The new duration is estimated from the recorded voice.</p>
               {quote.blocks.map((b) => (
-                <details key={b.index} className="rounded-md border border-border p-3">
+                <details key={b.index} className="rounded-md border border-border p-3" open={b.index === 0}>
                   <summary className="cursor-pointer">Block {b.index + 1}: {b.seconds} s, {usd(b.cents)}</summary>
-                  <ul className="mt-2 space-y-1 text-muted-foreground">{b.lines.map((l, i) => <li key={i}>[{l.shot}] {l.role}: {l.text}</li>)}</ul>
-                  <p className="mt-2 text-xs text-muted-foreground">{b.prompt}</p>
+                  <div className="mt-2 grid gap-2">{b.lines.map((l) => (
+                    <label key={l.id} className="grid gap-1"><span className="text-xs text-muted-foreground">{nameOf(l.role, quote)} · {SHOT_NAMES[l.shot] ?? l.shot}</span>
+                      <textarea className={input} rows={2} maxLength={600} value={lineTexts[l.id ?? ""] ?? l.text}
+                        onChange={(e) => { setLineTexts((t) => ({ ...t, [l.id ?? ""]: e.target.value })); setQuoteStale(true); }} />
+                    </label>
+                  ))}</div>
+                  <details className="mt-2"><summary className="cursor-pointer text-xs text-muted-foreground">Prompt sent</summary>
+                    <p className="mt-1 text-xs text-muted-foreground">{b.prompt}</p></details>
                 </details>
               ))}
-              {quote.within_cap ? (
+              {quoteStale ? <p className="font-medium">Text changed: update the price above before paying.</p> : quote.within_cap ? (
                 <button className={`${button} w-fit`} disabled={busy} onClick={() => act(async () => {
-                  setSnap(await call<Snapshot>({ action: "start", ...form, confirm_cents: quote.total_cents }));
+                  setSnap(await call<Snapshot>({ action: "start", ...form, line_texts: lineTexts, confirm_cents: quote.total_cents }));
                 })}>
                   Pay for block 1 only ({usd(quote.blocks[0].cents)})
                 </button>
@@ -217,7 +248,7 @@ export default function PodcastMultishotPage() {
               <p className="mb-2 font-medium">Previous runs</p>
               <ul className="space-y-1">{runs.map((r) => (
                 <li key={r.id} className="flex items-center gap-3">
-                  <button className={quiet} disabled={busy} onClick={() => act(async () => setSnap(await call<Snapshot>(undefined, `?run_id=${r.id}`)))}>Open</button>
+                  <button className={quiet} disabled={busy} onClick={() => act(async () => { setDrafts({}); setSnap(await call<Snapshot>(undefined, `?run_id=${r.id}`)); })}>Open</button>
                   <span>{podcasts.find((p) => p.id === r.podcast_id)?.title || r.podcast_id} · {r.status}</span>
                 </li>
               ))}</ul>
@@ -230,7 +261,7 @@ export default function PodcastMultishotPage() {
         <section className="grid gap-4 rounded-lg border border-border bg-card p-5 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-medium">Run {snap.run.status} · {usd(snap.run.reserved_cents)} engaged of {usd(snap.run.max_cents)}</p>
-            <button className={quiet} disabled={busy} onClick={() => { setSnap(null); setQuote(null); void act(loadList); }}>Back to the list</button>
+            <button className={quiet} disabled={busy} onClick={() => { setSnap(null); setQuote(null); setDrafts({}); void act(loadList); }}>Back to the list</button>
           </div>
           {snap.run.error && <p className="text-red-400">{snap.run.error}</p>}
           {snap.blocks.map((b) => (
@@ -250,12 +281,52 @@ export default function PodcastMultishotPage() {
               </div>
               {b.error && <p className="text-red-400">{b.error}</p>}
               {b.video_url && <video className="w-full rounded-md" src={b.video_url} controls preload="metadata" />}
+              {b.lines && !drafts[b.index] && (
+                <div className="grid gap-1">
+                  <ul className="space-y-1 text-muted-foreground">{b.lines.map((l, i) => (
+                    <li key={i}><span className="text-xs">{nameOf(l.role, snap)} · {SHOT_NAMES[l.shot] ?? l.shot}:</span> {l.text}</li>
+                  ))}</ul>
+                  {b.editable && (
+                    <button className={`${quiet} w-fit`} disabled={busy} onClick={() => setDrafts((d) => ({ ...d, [b.index]: b.lines!.map((l) => l.text) }))}>
+                      Edit the text (free)
+                    </button>
+                  )}
+                </div>
+              )}
+              {b.lines && drafts[b.index] && (
+                <div className="grid gap-2">
+                  {b.lines.map((l, i) => (
+                    <label key={i} className="grid gap-1"><span className="text-xs text-muted-foreground">{nameOf(l.role, snap)} · {SHOT_NAMES[l.shot] ?? l.shot}</span>
+                      <textarea className={input} rows={2} maxLength={600} value={drafts[b.index][i]}
+                        onChange={(e) => setDrafts((d) => ({ ...d, [b.index]: d[b.index].map((t, j) => (j === i ? e.target.value : t)) }))} />
+                    </label>
+                  ))}
+                  <div className="flex flex-wrap gap-2">
+                    <button className={quiet} disabled={busy} onClick={() => {
+                      const texts = drafts[b.index];
+                      void act(async () => {
+                        setSnap(await call<Snapshot>({ action: "edit_block", run_id: runId, block_index: b.index, texts }));
+                        setDrafts((d) => { const next = { ...d }; delete next[b.index]; return next; });
+                      });
+                    }}>Save the text (free)</button>
+                    <button className={quiet} disabled={busy} onClick={() => setDrafts((d) => { const next = { ...d }; delete next[b.index]; return next; })}>Cancel</button>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {b.status === "planned" ? "The duration and price are updated when you save." : "Saved text is used when you press Redo; the current video stays until then."}
+                  </p>
+                </div>
+              )}
             </div>
           ))}
           <div className="flex flex-wrap gap-2">
+            {active && first?.status === "ready" && planned.length > 1 && (
+              <button className={quiet} disabled={busy || Object.keys(drafts).length > 0} onClick={() => runAction({ action: "continue", only_next: true, confirm_cents: planned[0].cents })}>
+                Pay for block {planned[0].index + 1} only ({usd(planned[0].cents)})
+              </button>
+            )}
             {active && first?.status === "ready" && planned.length > 0 && (
-              <button className={button} disabled={busy} onClick={() => runAction({ action: "continue", confirm_cents: restCents })}>
-                Block 1 is good: pay for the other {planned.length} ({usd(restCents)})
+              <button className={button} disabled={busy || Object.keys(drafts).length > 0} onClick={() => runAction({ action: "continue", confirm_cents: restCents })}>
+                {planned.length === 1 ? `Pay for block ${planned[0].index + 1} (${usd(restCents)})` : `Pay for the other ${planned.length} (${usd(restCents)})`}
               </button>
             )}
             {(active || snap.run.status === "failed" || snap.run.status === "assembling") && allReady && (

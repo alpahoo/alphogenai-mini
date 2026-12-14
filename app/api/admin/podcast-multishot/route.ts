@@ -13,11 +13,16 @@ import {
   DEFAULT_MAX_CENTS_PER_RUN,
   MultishotPlanError,
   buildBlockPrompt,
+  cleanLineText,
   costCents,
+  estimateSeconds,
+  layoutBlock,
   pickVoiceSample,
   planBlocks,
   planSeconds,
   type DialogueLine,
+  type PromptCast,
+  type Shot,
   type SpeakerRole,
 } from "@/lib/podcast/multishot";
 
@@ -28,7 +33,9 @@ import {
  *  - nothing is sent unless the admin confirms the exact price the server quotes;
  *  - `start` sends the FIRST block only; `continue` sends the rest once it is ready;
  *  - a block is claimed in the database before it is sent, so it is sent once;
- *  - an unclear answer keeps the money counted and is never resent automatically.
+ *  - an unclear answer keeps the money counted and is never resent automatically;
+ *  - the text of a block can be changed until it is sent (or before a redo): the
+ *    new duration and price are computed and shown before any payment.
  */
 export const maxDuration = 60;
 
@@ -41,9 +48,21 @@ const MAX_LINES = 120;
 
 type Service = ReturnType<typeof createServiceClient>;
 
+/** One line as stored with the run, so a block can be rewritten without the podcast. */
+interface StoredLine {
+  id: string;
+  role: SpeakerRole;
+  shot: Shot;
+  text: string;
+  seconds: number;
+}
+
 interface RunInputs {
   imageUrls: string[];
   audioUrls: string[];
+  /** Absent on runs started before text editing existed: those stay read-only. */
+  cast?: PromptCast;
+  plan?: { index: number; lines: StoredLine[] }[];
 }
 
 interface RunRow {
@@ -99,7 +118,7 @@ function httpsUrl(value: unknown, label: string): string {
   throw new HttpError(400, `${label}: an https:// image address is required.`);
 }
 
-const shortText = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 160) : "");
+const shortText = (value: unknown, max = 160) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
 export async function GET(request: NextRequest) {
   const auth = await requireAdmin(request);
@@ -143,7 +162,8 @@ export async function POST(request: NextRequest) {
 
     const run = await loadRun(service, body.run_id, userId);
     switch (body.action) {
-      case "continue": await continueRun(service, run, body.confirm_cents); break;
+      case "continue": await continueRun(service, run, body.confirm_cents, body.only_next === true); break;
+      case "edit_block": await editBlock(service, run, body); break;
       case "poll": await poll(service, run); break;
       case "redo": await redo(service, run, body); break;
       case "assemble": await assemble(service, run); break;
@@ -190,35 +210,52 @@ async function buildPlan(service: Service, body: Record<string, unknown>, userId
     throw new HttpError(400, "Generate the voices of every line first.");
   }
   const byId = new Map((speakers ?? []).map((s) => [s.id as string, s]));
+  const overrides = (body.line_texts && typeof body.line_texts === "object" ? body.line_texts : {}) as Record<string, unknown>;
   const host = (speakers ?? []).find((s) => s.role === "host");
   const guest = (speakers ?? []).find((s) => s.role === "guest");
   if (!host || !guest) throw new HttpError(400, "This podcast needs a host and a guest.");
 
   const durations = await inBatches(rows, 8, (s) => audioSeconds(s.audio_url as string));
-  const lines: DialogueLine[] = rows.map((s, i) => {
+  // The recordings as they are: voice samples and speaking pace come from here.
+  const measuredLines: DialogueLine[] = rows.map((s, i) => {
     const seconds = durations[i];
     if (!seconds) throw new HttpError(400, `The audio of line ${i + 1} cannot be read. Generate it again.`);
-    return {
-      id: s.id, role: byId.get(s.speaker_id)?.role as SpeakerRole, text: s.text, seconds, audioUrl: s.audio_url as string,
-    };
+    return { id: s.id as string, role: byId.get(s.speaker_id)?.role as SpeakerRole, text: s.text as string, seconds, audioUrl: s.audio_url as string };
+  });
+  // Lines edited before the start keep the pace of their recorded voice.
+  const lines = measuredLines.map((measured, i) => {
+    if (!Object.hasOwn(overrides, measured.id)) return measured;
+    const text = cleanLineText(overrides[measured.id], `Line ${i + 1}`);
+    return { ...measured, text, seconds: estimateSeconds(measured, text) };
   });
 
   const blocks = planBlocks(lines, blockSeconds);
   const rate = centsPerSecond();
-  const cast = {
+  const cast: PromptCast = {
     language: podcast.language as string,
-    hostName: host.name as string,
-    guestName: guest.name as string,
+    hostName: shortText(body.host_name, 40) || (host.name as string),
+    guestName: shortText(body.guest_name, 40) || (guest.name as string),
     hostLook: shortText(body.host_look),
     guestLook: shortText(body.guest_look),
   };
+  const warnings: string[] = [];
+  if (!cast.hostLook || !cast.guestLook) {
+    warnings.push("Describe both hosts in a few words (e.g. 'man, navy turtleneck'): without it the model can give a line the wrong voice.");
+  }
+  if (/^(host|guest)$/i.test(cast.hostName) || /^(host|guest)$/i.test(cast.guestName)) {
+    warnings.push("The hosts are called 'Host' and 'Guest': their real first names help the model keep each voice with its face.");
+  }
   return {
     podcastId: podcast.id as string,
     aspectRatio: podcast.aspect_ratio as "16:9" | "9:16",
     inputs: {
       imageUrls: images,
-      audioUrls: [pickVoiceSample(lines, "host").audioUrl, pickVoiceSample(lines, "guest").audioUrl],
-    },
+      // Picked on measured durations: an edited line still has its original recording.
+      audioUrls: [pickVoiceSample(measuredLines, "host").audioUrl, pickVoiceSample(measuredLines, "guest").audioUrl],
+      cast,
+      plan: blocks.map((b) => ({ index: b.index, lines: b.lines.map(storedLine) })),
+    } satisfies RunInputs,
+    warnings,
     rate,
     totalSeconds: planSeconds(blocks),
     totalCents: blocks.reduce((sum, b) => sum + costCents(b.seconds, rate), 0),
@@ -234,12 +271,17 @@ function publicPlan(plan: Plan) {
     total_cents: plan.totalCents,
     max_cents: maxCents(),
     within_cap: plan.totalCents <= maxCents(),
+    warnings: plan.warnings,
+    host_name: plan.inputs.cast.hostName,
+    guest_name: plan.inputs.cast.guestName,
     blocks: plan.blocks.map((b) => ({
       index: b.index, seconds: b.seconds, cents: costCents(b.seconds, plan.rate), prompt: b.prompt,
-      lines: b.lines.map((l) => ({ role: l.role, shot: l.shot, text: l.text })),
+      lines: b.lines.map((l) => ({ id: l.id, role: l.role, shot: l.shot, text: l.text })),
     })),
   };
 }
+
+const storedLine = (l: StoredLine): StoredLine => ({ id: l.id, role: l.role, shot: l.shot, text: l.text, seconds: l.seconds });
 
 async function audioSeconds(url: string): Promise<number | null> {
   const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
@@ -284,11 +326,11 @@ async function start(service: Service, body: Record<string, unknown>, userId: st
   return snapshot(service, await loadRun(service, run.id, userId));
 }
 
-async function continueRun(service: Service, run: RunRow, confirm: unknown) {
+async function continueRun(service: Service, run: RunRow, confirm: unknown, onlyNext: boolean) {
   mustBeActive(run);
   const blocks = await loadBlocks(service, run.id);
   if (blocks[0]?.status !== "ready") throw new HttpError(409, "Watch the first block before sending the others.");
-  const planned = blocks.filter((b) => b.status === "planned");
+  const planned = blocks.filter((b) => b.status === "planned").slice(0, onlyNext ? 1 : undefined);
   if (planned.length === 0) throw new HttpError(409, "Every block has already been sent.");
   const cents = planned.reduce((sum, b) => sum + costCents(b.seconds, run.cents_per_second), 0);
   if (confirm !== cents) throw new HttpError(409, `The price is ${usd(cents)}. Confirm this amount to continue.`);
@@ -364,6 +406,40 @@ async function moveReserved(service: Service, runId: string, delta: number): Pro
     if (saved) return true;
   }
   throw new Error("Could not update the reserved amount");
+}
+
+/**
+ * New text for the lines of one block that is not being generated. Nothing is
+ * sent and nothing is paid: the next send (or redo) uses the new prompt, at the
+ * price shown on the page, which follows the new duration.
+ */
+async function editBlock(service: Service, run: RunRow, body: Record<string, unknown>) {
+  mustBeActive(run);
+  const { cast, plan } = run.inputs;
+  const stored = plan?.find((b) => b.index === body.block_index);
+  if (!cast || !stored) throw new HttpError(409, "This run was started before text editing existed.");
+  const block = (await loadBlocks(service, run.id)).find((b) => b.block_index === body.block_index);
+  if (!block) throw new HttpError(404, "Block not found.");
+  if (!["planned", "failed", "ready"].includes(block.status)) {
+    throw new HttpError(409, "This block is being generated or may be billed: its text cannot change now.");
+  }
+  const texts = Array.isArray(body.texts) ? body.texts : [];
+  if (texts.length !== stored.lines.length) throw new HttpError(400, "One text per line is required.");
+
+  const lines = stored.lines.map((line, i) => {
+    const text = cleanLineText(texts[i], `Line ${i + 1}`);
+    return { ...line, text, seconds: estimateSeconds(line, text), audioUrl: "" };
+  });
+  const layout = layoutBlock(stored.index, lines);
+  const { data: saved, error } = await service.from(BLOCKS)
+    .update({ seconds: layout.seconds, prompt: buildBlockPrompt(layout, cast) })
+    .eq("id", block.id).eq("status", block.status).eq("attempt", block.attempt)
+    .select("id").maybeSingle();
+  if (error) throw error;
+  if (!saved) throw new HttpError(409, "This block has just changed: reload and try again.");
+  const nextPlan = plan!.map((b) => (b.index === stored.index ? { index: b.index, lines: lines.map(storedLine) } : b));
+  const { error: runError } = await service.from(RUNS).update({ inputs: { ...run.inputs, plan: nextPlan } }).eq("id", run.id);
+  if (runError) throw runError;
 }
 
 async function poll(service: Service, run: RunRow) {
@@ -446,10 +522,17 @@ async function snapshot(service: Service, run: RunRow) {
       id: run.id, podcast_id: run.podcast_id, status: run.status, reserved_cents: run.reserved_cents,
       max_cents: run.max_cents, final_url: run.final_url, error: run.error_message,
     },
-    blocks: blocks.map((b) => ({
-      index: b.block_index, seconds: b.seconds, cents: costCents(b.seconds, run.cents_per_second),
-      status: b.status, video_url: b.status === "ready" ? b.video_url : null, error: b.error_message,
-    })),
+    blocks: blocks.map((b) => {
+      const lines = run.inputs.plan?.find((p) => p.index === b.block_index)?.lines;
+      return {
+        index: b.block_index, seconds: b.seconds, cents: costCents(b.seconds, run.cents_per_second),
+        status: b.status, video_url: b.status === "ready" ? b.video_url : null, error: b.error_message,
+        lines: lines?.map((l) => ({ role: l.role, shot: l.shot, text: l.text })) ?? null,
+        editable: !!lines && !!run.inputs.cast && run.status === "active" && ["planned", "failed", "ready"].includes(b.status),
+      };
+    }),
+    host_name: run.inputs.cast?.hostName ?? null,
+    guest_name: run.inputs.cast?.guestName ?? null,
   };
 }
 
