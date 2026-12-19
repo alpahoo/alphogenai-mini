@@ -1,3 +1,17 @@
+## 2026-12-19 — Claude — Single take HappyWan (admin, éteint par défaut) : code prêt, rien en ligne
+- Nouvelle page `/admin/single-take` : un plan continu de 5 à 45 s avec dialogue (480p ou 720p), de trois façons
+  que le modèle ne permet pas de mélanger : une image (1re image exacte), des références (10 images, 5 vidéos,
+  5 voix enregistrées), ou la suite d'une vidéo existante (au-delà de 45 s).
+- Voix : converties dans le navigateur en WAV mono de 15 s au plus (`lib/voice-sample.ts`), accord du propriétaire exigé.
+  Route `app/api/admin/single-take`, règles et prompt dans `lib/single-take.ts`, appel
+  `happywan-image-to-video`, `happywan-reference-to-video` et `happywan-extend` dans `lib/happywan-muapi.ts`
+  (podcast inchangé, même corps envoyé). Le montant réellement débité est enregistré (`billed_cents`).
+- Migration `20261219_create_single_takes.sql` APPLIQUÉE en prod le 2026-12-19 (MCP `apply_migration`, `qbrpzmuedfugbhoeytdj`), testée avant sur PostgreSQL local (PGlite).
+- Validation : 1837 tests Vitest, TypeScript, build et lint OK ; devis réel gratuit MuAPI lu avec ce code
+  (5/15/45 s en 480p = 25/75/225 cents, 45 s en 720p = 450 ; même prix dans les trois modes) ; page contrôlée avec de fausses données.
+- Non testé : envoi payant par cette route, prolongation (jamais essayée, même hors AlphoGen), copie R2, page derrière la vraie connexion admin.
+- Suite : voir [R-ST1] dans `agent/review.md`.
+
 ## 2026-10-20 — Claude — Règle GRANT explicites Supabase (changement du 30/10/2026)
 - Supabase n'accordera plus automatiquement l'accès Data API aux nouvelles tables `public` à partir du 30/10/2026
   (tables existantes non affectées). Vérifié sur le projet : default privileges encore actifs aujourd'hui.

@@ -3,6 +3,11 @@
  *
  *  - submit: POST /api/v1/happywan-reference-to-video, header `x-api-key`;
  *    fields images_list (≤10), audios_list (≤5), resolution "480p" (default 720p!);
+ *  - single take (2 to 45 s, native audio), same task format and same polling:
+ *    happywan-image-to-video animates one exact first frame, without references;
+ *    happywan-reference-to-video follows images, videos and voices, without a first frame;
+ *    happywan-extend continues an existing video, with a prompt only;
+ *  - price: POST /api/v1/models/{name}/estimate-cost with the same body, free;
  *  - the prompt names references "Image1" / "Audio1", without a space;
  *  - poll: GET /api/v1/predictions/{id}/result, status queued | pending |
  *    processing | completed | failed | cancelled, video in `outputs[0]`;
@@ -14,7 +19,7 @@
 import { HappyWanSubmitError, compactReferenceNames, isPublicHttps, type HappyWanInput, type HappyWanPoll, type HappyWanTask } from "./happywan-types";
 
 const API_ORIGIN = "https://api.muapi.ai";
-const SUBMIT_URL = `${API_ORIGIN}/api/v1/happywan-reference-to-video`;
+const REFERENCE_MODEL = "happywan-reference-to-video";
 const RESULT_PATH = /^\/api\/v1\/predictions\/[\w-]{1,128}\/result$/;
 
 function headers(): Record<string, string> {
@@ -61,7 +66,60 @@ export function isMuapiTask(statusUrl: string): boolean {
   } catch { return false; }
 }
 
-export async function submitMuapi(input: HappyWanInput): Promise<HappyWanTask> {
+export function submitMuapi(input: HappyWanInput): Promise<HappyWanTask> {
+  return sendTask(REFERENCE_MODEL, {
+    prompt: compactReferenceNames(input.prompt),
+    images_list: input.imageUrls,
+    audios_list: input.audioUrls,
+    resolution: "480p",
+    aspect_ratio: input.aspectRatio,
+    duration: input.seconds,
+    audio: true,
+  });
+}
+
+export type SingleTakeInput = { prompt: string; seconds: number; resolution: "480p" | "720p" } & (
+  | { mode: "image"; imageUrl: string }
+  | { mode: "references"; imageUrls: string[]; videoUrls: string[]; audioUrls: string[]; aspectRatio: "16:9" | "9:16" }
+  | { mode: "extend"; videoUrl: string }
+);
+
+function singleTakeRequest(input: SingleTakeInput): { model: string; payload: Record<string, unknown> } {
+  const common = { prompt: input.prompt, duration: input.seconds, resolution: input.resolution, audio: true };
+  switch (input.mode) {
+    // The video keeps the shape of the image ("adaptive").
+    case "image": return { model: "happywan-image-to-video", payload: { ...common, image_url: input.imageUrl, aspect_ratio: "adaptive" } };
+    case "references": return { model: REFERENCE_MODEL, payload: {
+      ...common, images_list: input.imageUrls, videos_list: input.videoUrls, audios_list: input.audioUrls, aspect_ratio: input.aspectRatio,
+    } };
+    case "extend": return { model: "happywan-extend", payload: { ...common, video_url: input.videoUrl } };
+  }
+}
+
+/** One continuous shot. Costs real money. */
+export function submitMuapiSingleTake(input: SingleTakeInput): Promise<HappyWanTask> {
+  const { model, payload } = singleTakeRequest(input);
+  return sendTask(model, payload);
+}
+
+/** The provider's own price for this exact take, in cents, rounded up. Free call. Throws when the price cannot be read. */
+export async function quoteMuapiSingleTake(input: SingleTakeInput): Promise<number> {
+  const { model, payload } = singleTakeRequest(input);
+  const res = await fetch(`${API_ORIGIN}/api/v1/models/${model}/estimate-cost`, {
+    method: "POST", headers: headers(), body: JSON.stringify(payload),
+    cache: "no-store", signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`MuAPI price HTTP ${res.status}`);
+  const body = await res.json().catch(() => null) as { cost?: unknown } | null;
+  const cost = body?.cost;
+  if (typeof cost !== "number" || !Number.isFinite(cost) || cost <= 0) throw new Error("MuAPI price unreadable");
+  return toCents(cost);
+}
+
+/** Whole cents, rounded up, without the noise of floats (0.07 * 100 = 7.000000000000001). */
+const toCents = (usd: number) => Math.ceil(Number((usd * 100).toFixed(4)));
+
+async function sendTask(model: string, payload: Record<string, unknown>): Promise<HappyWanTask> {
   const auth = headers();
   if ((await muapiKeyIsTest()) === true) {
     throw new HappyWanSubmitError(
@@ -71,18 +129,10 @@ export async function submitMuapi(input: HappyWanInput): Promise<HappyWanTask> {
   }
   let res: Response;
   try {
-    res = await fetch(SUBMIT_URL, {
+    res = await fetch(`${API_ORIGIN}/api/v1/${model}`, {
       method: "POST",
       headers: auth,
-      body: JSON.stringify({
-        prompt: compactReferenceNames(input.prompt),
-        images_list: input.imageUrls,
-        audios_list: input.audioUrls,
-        resolution: "480p",
-        aspect_ratio: input.aspectRatio,
-        duration: input.seconds,
-        audio: true,
-      }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(20_000),
     });
   } catch (e) {
@@ -128,5 +178,6 @@ export async function pollMuapi(statusUrl: string): Promise<HappyWanPoll> {
   if (looksLikeImage(videoUrl)) {
     return { status: "failed", error: "MuAPI returned an image, not a video (a test key does this). Nothing usable to keep." };
   }
-  return { status: "ready", videoUrl };
+  const billed = (body.cost as { amount_usd?: unknown } | null | undefined)?.amount_usd;
+  return { status: "ready", videoUrl, ...(typeof billed === "number" && billed >= 0 ? { billedCents: toCents(billed) } : {}) };
 }

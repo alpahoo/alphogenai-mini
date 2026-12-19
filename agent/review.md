@@ -10,6 +10,23 @@ Format :
 
 ## Risques & dette
 
+### [R-ST1] Single take HappyWan (admin, désactivé) — `severity: medium` · `status: open`
+- Contexte (2026-12-19, Claude) : `/admin/single-take`, table dédiée `single_takes` (additive, RLS sans politique,
+  service_role seul). Aucun fichier Modal, Stripe ou auth modifié : la fusion ne déclenche pas le déploiement Modal.
+- Dépense : prix demandé à MuAPI à l'affichage puis redemandé à l'envoi, confirmé au centime ; plafond par plan
+  `SINGLE_TAKE_MAX_CENTS` (500) ; un seul plan ouvert par admin ; identifiant fourni par la page = un double clic
+  ne paie qu'une fois ; réponse douteuse = « uncertain », jamais renvoyée, bloque tout nouveau paiement jusqu'à
+  vérification. Pas de plafond quotidien.
+- Risque connu : sans voix enregistrées, deux voix d'hommes sortent presque identiques (mesuré le 2026-12-19).
+- Prolongation, à vérifier au 1er essai : la vidéo rendue contient-elle aussi le début ? raccord, visage, voix ?
+  longueur maximale de la vidéo source ? Si elle ne contient que la suite, il faudra joindre les deux (`lib/montage`).
+- Voix et images envoyées sur l'adresse publique R2 (comme le podcast), sans effacement automatique.
+- Le devis MuAPI accepte des durées que le modèle refuse (60 s) : la limite de 45 s est contrôlée chez nous.
+- Migration APPLIQUÉE en prod le 2026-12-19 (MCP `apply_migration`, `qbrpzmuedfugbhoeytdj`) ; vérifié : RLS on, 0 politique, anon/authenticated sans accès.
+- Décision attendue, dans cet ordre : fusionner, mettre `SINGLE_TAKE_ENABLED=true` dans
+  Vercel (la `MUAPI_API_KEY` de production existe déjà), puis trois essais payants : 5 s (0,25 $), 15 s avec deux voix
+  (0,75 $), prolongation de 15 s (0,75 $).
+
 ### [R-HW1] Podcast multi-plans HappyWan (admin, désactivé) — `severity: medium` · `status: open`
 - Contexte (2026-12-11, Claude) : route `/api/admin/podcast-multishot`, page admin, migration
   `20261212_create_podcast_multishot.sql` (**appliquée en prod le 2026-12-12**, MCP `apply_migration`, `qbrpzmuedfugbhoeytdj` ; vérifié : RLS on, 0 politique, anon/authenticated sans accès, service_role OK, triggers OK ; advisors : seulement l'INFO attendu `rls_enabled_no_policy` sur les 2 tables, même modèle que `comfy_*`), fonction Modal CPU additive.

@@ -14,7 +14,7 @@ export interface HappyWanTask {
 
 export type HappyWanPoll =
   | { status: "processing" }
-  | { status: "ready"; videoUrl: string }
+  | { status: "ready"; videoUrl: string; billedCents?: number }
   | { status: "failed"; error: string };
 
 /** `charged: "no"` = the provider refused it. `"unknown"` = it may be running: never resubmit blindly. */

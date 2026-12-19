@@ -1,0 +1,221 @@
+/**
+ * Single take: one continuous shot, with its dialogue. Three ways to start, which
+ * the model does not let us mix:
+ *  - "image": an exact first frame, but the model invents the voices;
+ *  - "references": images, videos and recorded voices to follow, but no exact first frame;
+ *  - "extend": the rest of an existing video, to go past 45 seconds.
+ *
+ * The wording comes from the take that worked on 2026-12-19 (45 s, no cut, the
+ * person opposite never shown): say it is one take, describe the start image,
+ * lock the camera on one side, then give a timed script with the exact lines.
+ */
+export const TAKE_SECONDS = [5, 10, 15, 20, 30, 45] as const;
+export const TAKE_RESOLUTIONS = ["480p", "720p"] as const;
+export type TakeResolution = (typeof TAKE_RESOLUTIONS)[number];
+
+export const CAMERAS = {
+  push_in: {
+    label: "Slow push-in",
+    prompt: "one very slow, smooth cinematic push-in on a dolly toward the main character, with a barely perceptible handheld breathing, from the framing of the input image to a chest-up shot",
+  },
+  drift: {
+    label: "Light handheld",
+    prompt: "an almost still camera held by hand, with a barely perceptible breathing movement; the framing stays that of the input image",
+  },
+  pull_out: {
+    label: "Slow pull-out",
+    prompt: "one very slow, smooth cinematic pull-out on a dolly away from the main character, starting from the framing of the input image",
+  },
+  still: { label: "Fixed", prompt: "a locked camera on a tripod; the framing stays exactly that of the input image" },
+} as const;
+export type CameraKey = keyof typeof CAMERAS;
+
+export const LANGUAGES = { fr: "French", en: "English", es: "Spanish", de: "German", it: "Italian", pt: "Portuguese" } as const;
+export type LanguageKey = keyof typeof LANGUAGES;
+
+export const TAKE_MODES = ["image", "references", "extend"] as const;
+export type TakeMode = (typeof TAKE_MODES)[number];
+export const TAKE_ASPECTS = ["16:9", "9:16"] as const;
+
+/** `note` tells the model what to take from the file: "VINCENT's face and suit". */
+export interface TakeReference { url: string; note: string }
+/** `name` is the character who has this voice, as written in the script. */
+export interface TakeVoice { url: string; name: string; seconds: number }
+
+export const MAX_IMAGES = 10;
+export const MAX_VIDEOS = 5;
+export const MAX_VOICES = 5;
+export const VOICE_MIN_SECONDS = 2;
+/** All the voice samples of one take together (limit published by two sellers of the model). */
+export const VOICES_MAX_TOTAL_SECONDS = 45;
+const MAX_NOTE = 160;
+const MAX_NAME = 40;
+
+/** What the form sends, once checked. Stored with the take so it can be used again. What the mode does not use is empty. */
+export interface TakeInputs {
+  mode: TakeMode;
+  image_url: string;
+  images: TakeReference[];
+  videos: TakeReference[];
+  voices: TakeVoice[];
+  voices_agreed: boolean;
+  video_url: string;
+  aspect: (typeof TAKE_ASPECTS)[number];
+  scene: string;
+  offscreen: string;
+  script: string;
+  camera: CameraKey;
+  language: LanguageKey;
+  seconds: number;
+  resolution: TakeResolution;
+}
+
+export const MAX_SCENE = 1200;
+export const MAX_OFFSCREEN = 400;
+export const MAX_SCRIPT = 6000;
+const MAX_URL = 1000;
+
+export class TakeInputError extends Error {}
+
+function text(value: unknown, label: string, max: number, required: boolean): string {
+  const clean = typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : "";
+  if (required && !clean) throw new TakeInputError(`${label} is required.`);
+  if (clean.length > max) throw new TakeInputError(`${label}: ${max} characters at most.`);
+  return clean;
+}
+
+function choice<T extends string | number>(value: unknown, allowed: readonly T[], label: string): T {
+  if (!allowed.includes(value as T)) throw new TakeInputError(`${label}: choose one of ${allowed.join(", ")}.`);
+  return value as T;
+}
+
+function list(value: unknown, label: string, max: number): Record<string, unknown>[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new TakeInputError(`${label}: a list is required.`);
+  if (value.length > max) throw new TakeInputError(`${label}: ${max} at most.`);
+  return value.map((item) => (item && typeof item === "object" ? item as Record<string, unknown> : {}));
+}
+
+/** One line, and no quotation marks: they would read as spoken words. */
+const oneLine = (value: string) => value.replace(/["“”«»]/g, "'").replace(/\s+/g, " ").replace(/[.\s]+$/, "");
+
+const references = (value: unknown, label: string, max: number): TakeReference[] =>
+  list(value, label, max).map((item, i) => ({
+    url: text(item.url, `${label} ${i + 1}`, MAX_URL, true),
+    note: oneLine(text(item.note, `${label} ${i + 1}, what to take from it`, MAX_NOTE, true)),
+  }));
+
+function parseVoices(value: unknown): TakeVoice[] {
+  const voices = list(value, "Voice", MAX_VOICES).map((item, i) => {
+    const seconds = Number(item.seconds);
+    if (!(seconds >= VOICE_MIN_SECONDS)) throw new TakeInputError(`Voice ${i + 1}: the recording must last ${VOICE_MIN_SECONDS} seconds or more.`);
+    return { url: text(item.url, `Voice ${i + 1}`, MAX_URL, true), name: oneLine(text(item.name, `Voice ${i + 1}, whose voice it is`, MAX_NAME, true)), seconds };
+  });
+  if (voices.reduce((sum, v) => sum + v.seconds, 0) > VOICES_MAX_TOTAL_SECONDS) {
+    throw new TakeInputError(`The voice recordings must not last more than ${VOICES_MAX_TOTAL_SECONDS} seconds together.`);
+  }
+  if (new Set(voices.map((v) => v.name.toLowerCase())).size !== voices.length) throw new TakeInputError("Two voices have the same name.");
+  return voices;
+}
+
+/** Every file the provider will fetch. The server checks that each address is public. */
+export const takeUrls = (i: TakeInputs): string[] =>
+  [i.image_url, i.video_url, ...[...i.images, ...i.videos, ...i.voices].map((r) => r.url)].filter(Boolean);
+
+/** Addresses are only trimmed here: the server checks them with `takeUrls`. */
+export function parseTakeInputs(body: Record<string, unknown>): TakeInputs {
+  const mode = choice(body.mode, TAKE_MODES, "Start from");
+  const refs = mode === "references";
+  const images = refs ? references(body.images, "Reference image", MAX_IMAGES) : [];
+  const videos = refs ? references(body.videos, "Reference video", MAX_VIDEOS) : [];
+  const voices = refs ? parseVoices(body.voices) : [];
+  if (refs && images.length + videos.length === 0) throw new TakeInputError("Add at least one reference image or video.");
+  if (voices.length > 0 && body.voices_agreed !== true) {
+    throw new TakeInputError("Confirm that each voice is yours, or that its owner agreed.");
+  }
+  return {
+    mode, images, videos, voices,
+    voices_agreed: voices.length > 0,
+    image_url: mode === "image" ? text(body.image_url, "Start image", MAX_URL, true) : "",
+    video_url: mode === "extend" ? text(body.video_url, "Video to continue", MAX_URL, true) : "",
+    aspect: refs ? choice(body.aspect, TAKE_ASPECTS, "Format") : "16:9",
+    scene: text(body.scene, "Scene", MAX_SCENE, true),
+    offscreen: text(body.offscreen, "Person off camera", MAX_OFFSCREEN, false),
+    script: text(body.script, "Script", MAX_SCRIPT, true),
+    camera: choice(body.camera, Object.keys(CAMERAS) as CameraKey[], "Camera"),
+    language: choice(body.language, Object.keys(LANGUAGES) as LanguageKey[], "Language"),
+    seconds: choice(body.seconds, TAKE_SECONDS, "Length"),
+    resolution: choice(body.resolution, TAKE_RESOLUTIONS, "Resolution"),
+  };
+}
+
+/** What the camera prompts call "the input image" in the two other modes. */
+const FRAMING: Record<TakeMode, string> = {
+  image: "the input image", references: "the opening frame", extend: "the last frame of the input video",
+};
+
+function opening(i: TakeInputs): string {
+  if (i.mode === "image") return `START FRAME: exactly the input image. ${i.scene}`;
+  if (i.mode === "extend") {
+    return `CONTINUATION: the action goes on from the exact last frame of the input video, in the same shot, without a cut, a jump or a pause. The same people keep the same faces and the same voices. ${i.scene}`;
+  }
+  const refs = [
+    ...i.images.map((r, n) => `Image${n + 1}: ${r.note}.`),
+    ...i.videos.map((r, n) => `Video${n + 1}: ${r.note}.`),
+  ];
+  return `REFERENCES: ${refs.join(" ")}\n\nSCENE: ${i.scene}`;
+}
+
+export function buildTakePrompt(i: TakeInputs): string {
+  const source = i.mode === "references" ? "the reference images" : i.mode === "extend" ? "the input video" : "the input image";
+  const samples = i.voices.length
+    ? ` ${i.voices.map((v, n) => `Audio${n + 1} is the voice of ${v.name}: every line of ${v.name} is in the voice of Audio${n + 1}, from the very first word.`).join(" ")} Take only the voice from these recordings, never their words${i.voices.length > 1 ? ", and never swap the voices" : ""}.`
+    : "";
+  const voices = i.offscreen
+    ? ` The person off camera is only heard: ${i.offscreen.replace(/[.\s]+$/, "")}. This voice is clearly different from the main character's. While it speaks, the main character's mouth stays closed and they listen.`
+    : "";
+  const side = i.offscreen
+    ? " It always stays on the main character's side, never turns around, and the face of the person off camera is never shown."
+    : " It never turns around.";
+  return [
+    `${i.mode === "extend" ? `The next ${i.seconds} seconds of one single continuous take.` : `One single continuous ${i.seconds}-second take.`} No cut, no dissolve, no shot change, no angle change. Naturalistic cinema, restrained acting.`,
+    opening(i),
+    `CAMERA: ${CAMERAS[i.camera].prompt.replace("the input image", FRAMING[i.mode])}.${side} Faces, hair, clothes, set and light stay exactly as in ${source}.`,
+    `VOICES, in ${LANGUAGES[i.language]}: only the words in quotation marks are spoken, word for word, nothing added, nothing repeated. Each character keeps the same voice, with tight lip sync. Real silences between the lines.${samples}${voices}`,
+    i.script,
+    "AUDIO: only the voices, close and natural, and a very quiet, steady room tone from the first frame to the last. No music. No subtitles, no on-screen text.",
+  ].join("\n\n");
+}
+
+const QUOTED = /"([^"]+)"|«([^»]+)»|“([^”]+)”/g;
+
+export function spokenWords(script: string): number {
+  let words = 0;
+  for (const m of script.matchAll(QUOTED)) words += (m[1] ?? m[2] ?? m[3]).match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu)?.length ?? 0;
+  return words;
+}
+
+/** Last second named by "10-16s:" at the start of a line, or null. */
+export function scriptEnd(script: string): number | null {
+  const ends = [...script.matchAll(/^\s*\d+(?:\.\d+)?\s*[-–—]\s*(\d+(?:\.\d+)?)\s*s?\s*:/gm)].map((m) => Number(m[1]));
+  return ends.length ? Math.max(...ends) : null;
+}
+
+/** Above this pace the model drops words or speaks too fast. The take that worked had 1.7. */
+const MAX_WORDS_PER_SECOND = 2.5;
+
+export function takeWarnings(i: TakeInputs): string[] {
+  const out: string[] = [];
+  const words = spokenWords(i.script);
+  const end = scriptEnd(i.script);
+  if (words === 0) out.push("No line in quotation marks: nobody will speak, or the model will invent words.");
+  else if (words / i.seconds > MAX_WORDS_PER_SECOND) out.push(`${words} spoken words in ${i.seconds} s is too fast: shorten the lines or choose a longer take.`);
+  if (end === null) out.push("The script has no timing: start each line with its seconds, for example \"0-4s:\".");
+  else if (end > i.seconds) out.push(`The script runs to ${end} s but the take lasts ${i.seconds} s: the end would be cut.`);
+  if (i.mode === "references") out.push("The references guide the model: the framing may differ from your images. For an exact first frame, start from one image.");
+  if (i.mode === "extend") out.push("Time the script from 0: it only covers the new part. Faces and voices can change a little at the join.");
+  const mute = i.voices.filter((v) => !i.script.toLowerCase().includes(v.name.toLowerCase()));
+  if (mute.length) out.push(`The script never names ${mute.map((v) => v.name).join(", ")}: the model cannot tell which lines use this voice.`);
+  if (i.offscreen && i.voices.length < 2) out.push("The two voices can come out almost alike, even when the prompt asks for a difference. Listen to them first.");
+  return out;
+}
