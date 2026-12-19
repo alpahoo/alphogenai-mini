@@ -48,7 +48,8 @@ export const MAX_VOICES = 5;
 export const VOICE_MIN_SECONDS = 2;
 /** All the voice samples of one take together (limit published by two sellers of the model). */
 export const VOICES_MAX_TOTAL_SECONDS = 45;
-const MAX_NOTE = 160;
+/** Detailed instructions for what the model should take from a reference file. */
+export const MAX_NOTE = 600;
 const MAX_NAME = 40;
 
 /** What the form sends, once checked. Stored with the take so it can be used again. What the mode does not use is empty. */
@@ -70,9 +71,9 @@ export interface TakeInputs {
   resolution: TakeResolution;
 }
 
-export const MAX_SCENE = 1200;
-export const MAX_OFFSCREEN = 400;
-export const MAX_SCRIPT = 6000;
+export const MAX_SCENE = 2500;
+export const MAX_OFFSCREEN = 800;
+export const MAX_SCRIPT = 9000;
 const MAX_URL = 1000;
 
 export class TakeInputError extends Error {}

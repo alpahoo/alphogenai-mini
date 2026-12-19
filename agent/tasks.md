@@ -1604,3 +1604,9 @@ Réfs : revue Codex 2026-07-16 ; `agent/log.md` (entrée durcissement).
 - Finaliser le premier lot Image sans génération : contrat manifest MOSS, bornes, droits admin/propriétaire, média privé signé, persistance et référence de bibliothèque.
 - Ajouter uniquement les tests locaux et la recette documentée ; les contrôles hébergés restant à réaliser sont explicitement listés, sans migration production ni secret exposé.
 
+## SINGLE-TAKE-TEXT-LIMITS — 2026-12-19 — owner: codex — code_ready
+- Augmenter les limites des descriptions de références, de la scène, de la personne hors champ et du script dans l’interface Single take et dans la validation serveur.
+- Garder le prompt final sous la limite fournisseur vérifiée par le test existant.
+- Aucun changement de base, déploiement, migration ou génération payante.
+- Validation : tests Vitest, TypeScript et build de production.
+

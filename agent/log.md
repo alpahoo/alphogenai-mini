@@ -3486,3 +3486,9 @@ Restent (lot avant-payant, GO requis) : DB-first reservation, quota atomique, po
 - Studio displays distinct start, execution, cancellation, submission and SDK errors; business logs include only UUID/fixed code. CI includes the new CPU suite.
 - Validation: 1,230 Vitest tests (113 files), 32 Python tests, TypeScript and production build PASS (existing lint warnings). Actual SDK with fake transport proves pre-start cancellation, input-plane metadata handling and >3MiB frame decoding. Regression covers no first frame, 210s/300s start guards, callback/database failure, wrong header, result timeout, cancellation failure and H3 behavior. Earlier fixture setup errors corrected before broad validation.
 - No merge, deploy, remote migration, model preparation, permit change or paid GPU. Next: review/merge and manual deploy only after owner approval; preserve closed gate and require separate approval for one real run.
+## 2026-12-19 — Codex — SINGLE-TAKE-TEXT-LIMITS
+- Augmenté les limites de texte de `/admin/single-take` : notes de références 600 caractères, scène 2 500, personne hors champ 800, script 9 000.
+- Les notes de références sont maintenant des zones multilignes ; la scène, la personne hors champ et le script ont davantage de lignes visibles.
+- Les mêmes limites sont appliquées côté serveur dans `lib/single-take.ts`, avec un test ajusté pour le nouveau plafond du script.
+- Validation : `npm test` PASS (163 fichiers, 1 837 tests), `npx tsc --noEmit -p tsconfig.json` PASS, `npm run build` PASS avec avertissements préexistants uniquement.
+- Aucun déploiement, migration, dépense ou génération lancé.

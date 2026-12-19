@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clapperboard, Loader2, Upload, X } from "lucide-react";
 import {
-  CAMERAS, LANGUAGES, MAX_IMAGES, MAX_OFFSCREEN, MAX_SCENE, MAX_SCRIPT, MAX_VIDEOS, MAX_VOICES, TAKE_ASPECTS, TAKE_RESOLUTIONS, TAKE_SECONDS,
+  CAMERAS, LANGUAGES, MAX_IMAGES, MAX_NOTE, MAX_OFFSCREEN, MAX_SCENE, MAX_SCRIPT, MAX_VIDEOS, MAX_VOICES, TAKE_ASPECTS, TAKE_RESOLUTIONS, TAKE_SECONDS,
   VOICE_MIN_SECONDS, type TakeInputs, type TakeMode, type TakeReference,
 } from "@/lib/single-take";
 import { VOICE_SAMPLE_SECONDS, voiceSampleFrom } from "@/lib/voice-sample";
@@ -97,7 +97,7 @@ function References({ title, hint, items, max, accept, disabled, onChange, onFil
             <input className={`${input} flex-1`} placeholder="https://…" aria-label={`${title} ${n + 1}: address`} value={r.url} onChange={(e) => set(n, { url: e.target.value })} />
             <button type="button" className={quiet} aria-label={`Remove: ${title} ${n + 1}`} onClick={() => onChange(items.filter((_, k) => k !== n))}><X className="h-4 w-4" /></button>
           </div>
-          <input className={input} maxLength={160} placeholder={`What to take from it, in English: ${hint}`} aria-label={`${title} ${n + 1}: what to take from it`} value={r.note} onChange={(e) => set(n, { note: e.target.value })} />
+          <textarea className={input} rows={4} maxLength={MAX_NOTE} placeholder={`What to take from it, in English: ${hint}`} aria-label={`${title} ${n + 1}: what to take from it`} value={r.note} onChange={(e) => set(n, { note: e.target.value })} />
           {accept === IMAGE_TYPES && <Preview url={r.url} />}
         </div>))}
     </div>
@@ -251,13 +251,13 @@ export default function SingleTakePage() {
         </>)}
 
         <label className="grid gap-1 text-sm"><span className="font-medium">Who and where, in English</span>
-          <textarea className={input} rows={3} maxLength={MAX_SCENE} value={form.scene} onChange={(e) => edit({ scene: e.target.value })}
+          <textarea className={input} rows={6} maxLength={MAX_SCENE} value={form.scene} onChange={(e) => edit({ scene: e.target.value })}
             placeholder="VINCENT, an airport security manager in a dark navy suit with a deep, calm voice, sits behind his desk at night." /></label>
         <label className="grid gap-1 text-sm"><span className="font-medium">Person off camera (optional)</span>
-          <input className={input} maxLength={MAX_OFFSCREEN} value={form.offscreen} onChange={(e) => edit({ offscreen: e.target.value })}
+          <textarea className={input} rows={3} maxLength={MAX_OFFSCREEN} value={form.offscreen} onChange={(e) => edit({ offscreen: e.target.value })}
             placeholder="THEO, his 19-year-old son, a light, higher, hesitant voice" /></label>
         <label className="grid gap-1 text-sm"><span className="font-medium">Script: one line per moment, spoken words in quotation marks</span>
-          <textarea className={`${input} font-mono`} rows={8} maxLength={MAX_SCRIPT} value={form.script} onChange={(e) => edit({ script: e.target.value })} placeholder={SCRIPT_EXAMPLE} /></label>
+          <textarea className={`${input} font-mono`} rows={14} maxLength={MAX_SCRIPT} value={form.script} onChange={(e) => edit({ script: e.target.value })} placeholder={SCRIPT_EXAMPLE} /></label>
         <div className={`grid gap-4 sm:grid-cols-2 ${form.mode === "references" ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
           <label className="grid gap-1 text-sm"><span className="font-medium">Camera</span>
             <select className={input} value={form.camera} onChange={(e) => edit({ camera: e.target.value as TakeInputs["camera"] })}>

@@ -18,7 +18,7 @@ describe("parseTakeInputs", () => {
   it("trims and keeps what was typed", () => expect(make()).toMatchObject({ image_url: "https://cdn.test/v.png", seconds: 15 }));
   it.each([
     [{ scene: " " }], [{ script: "" }], [{ image_url: 3 }], [{ seconds: 46 }], [{ seconds: "15" }], [{ resolution: "1080p" }],
-    [{ camera: "constructor" }], [{ language: "xx" }], [{ script: "a".repeat(6001) }], [{ mode: "toString" }], [{ mode: undefined }], [{ mode: "extend" }],
+    [{ camera: "constructor" }], [{ language: "xx" }], [{ script: "a".repeat(9001) }], [{ mode: "toString" }], [{ mode: undefined }], [{ mode: "extend" }],
     [{ ...refs, images: [], videos: [] }], [{ ...refs, images: "x" }], [{ ...refs, images: [null] }], [{ ...refs, aspect: "4:3" }],
     [{ ...refs, images: [{ url: "https://cdn.test/a.png", note: " " }] }], [{ ...refs, images: Array(11).fill(refs.images[0]) }],
     [{ ...refs, voices_agreed: false }], [{ ...refs, voices_agreed: "true" }], [voice({ seconds: 1 })], [voice({ seconds: "abc" })], [voice({ seconds: 46 })], [voice({ name: "" })],
@@ -63,7 +63,7 @@ describe("buildTakePrompt", () => {
     expect(buildTakePrompt(make({ offscreen: "" }))).not.toMatch(/off camera/);
   });
   it("stays under the provider's 20,000 characters at the largest size", () => {
-    expect(buildTakePrompt(make({ scene: "a".repeat(1200), offscreen: "a".repeat(400), script: "a".repeat(6000) })).length).toBeLessThan(20_000);
+    expect(buildTakePrompt(make({ scene: "a".repeat(2500), offscreen: "a".repeat(800), script: "a".repeat(9000) })).length).toBeLessThan(20_000);
   });
 });
 
