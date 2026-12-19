@@ -6,7 +6,7 @@
   Route `app/api/admin/single-take`, règles et prompt dans `lib/single-take.ts`, appel
   `happywan-image-to-video`, `happywan-reference-to-video` et `happywan-extend` dans `lib/happywan-muapi.ts`
   (podcast inchangé, même corps envoyé). Le montant réellement débité est enregistré (`billed_cents`).
-- Migration `20261219_create_single_takes.sql` NON APPLIQUÉE, testée sur PostgreSQL local (PGlite).
+- Migration `20261219_create_single_takes.sql` APPLIQUÉE en prod le 2026-12-19 (MCP `apply_migration`, `qbrpzmuedfugbhoeytdj`), testée avant sur PostgreSQL local (PGlite).
 - Validation : 1837 tests Vitest, TypeScript, build et lint OK ; devis réel gratuit MuAPI lu avec ce code
   (5/15/45 s en 480p = 25/75/225 cents, 45 s en 720p = 450 ; même prix dans les trois modes) ; page contrôlée avec de fausses données.
 - Non testé : envoi payant par cette route, prolongation (jamais essayée, même hors AlphoGen), copie R2, page derrière la vraie connexion admin.

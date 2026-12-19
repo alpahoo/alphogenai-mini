@@ -1,5 +1,5 @@
 -- Single take (admin only): one row per paid video (from an image, from references, or the rest of a video).
--- NOT APPLIED YET. Additive: no existing table is touched.
+-- Applied to production on 2026-12-19. Additive: no existing table is touched.
 
 CREATE TABLE IF NOT EXISTS public.single_takes (
   -- Chosen by the page before paying: the same press sent twice hits the primary key.

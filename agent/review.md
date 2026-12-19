@@ -22,7 +22,8 @@ Format :
   longueur maximale de la vidéo source ? Si elle ne contient que la suite, il faudra joindre les deux (`lib/montage`).
 - Voix et images envoyées sur l'adresse publique R2 (comme le podcast), sans effacement automatique.
 - Le devis MuAPI accepte des durées que le modèle refuse (60 s) : la limite de 45 s est contrôlée chez nous.
-- Décision attendue, dans cet ordre : appliquer la migration, fusionner, mettre `SINGLE_TAKE_ENABLED=true` dans
+- Migration APPLIQUÉE en prod le 2026-12-19 (MCP `apply_migration`, `qbrpzmuedfugbhoeytdj`) ; vérifié : RLS on, 0 politique, anon/authenticated sans accès.
+- Décision attendue, dans cet ordre : fusionner, mettre `SINGLE_TAKE_ENABLED=true` dans
   Vercel (la `MUAPI_API_KEY` de production existe déjà), puis trois essais payants : 5 s (0,25 $), 15 s avec deux voix
   (0,75 $), prolongation de 15 s (0,75 $).
 
