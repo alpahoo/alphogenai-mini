@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowLeft,
   BarChart3,
+  Clapperboard,
   Cpu,
   Film,
   Images,
@@ -24,6 +25,7 @@ const NAV_ITEMS = [
   { href: "/admin/jobs", label: "Jobs", icon: Film },
   { href: "/admin/video-presenters", label: "Video presenters", icon: UserRoundCog },
   { href: "/admin/podcast-multishot", label: "Multi-shot podcast", icon: Podcast },
+  { href: "/admin/single-take", label: "Single take", icon: Clapperboard },
   { href: "/admin/gallery", label: "Gallery", icon: Images },
   { href: "/admin/engines", label: "Engines", icon: Cpu },
   { href: "/admin/template", label: "Template", icon: Paintbrush },

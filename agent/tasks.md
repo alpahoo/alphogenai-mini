@@ -1,5 +1,11 @@
 # agent/tasks.md — Backlog partagé
 
+## T-1180 - Single take HappyWan (admin) - CODE READY (2026-12-19, Claude)
+- Objectif : refaire dans AlphoGen la prise unique de 45 s validée par l'owner le 2026-12-19.
+- Fichiers : `lib/single-take.ts`, `lib/happywan-muapi.ts`, `app/api/admin/single-take`, `app/(admin)/admin/single-take`, migration `20261219`.
+- Risques et mise en ligne : [R-ST1] dans `agent/review.md`.
+- Critères : devis = montant débité ; un double clic = un paiement ; vidéo finie copiée sur R2 ; essai de 5 s validé par l'owner.
+
 ## T-1164d - Creator UGC Studio adaptation - PRODUCT PASS / PHONETIC LIP-SYNC POLISH READY (2026-08-01, Codex)
 - Audited Open-AI-UGC and retained its useful generation contract: one script plus ordered actor/product/scene references in one native video request.
 - Added an explicit creator script and up to six private product/scene reference uploads to the admin UGC studio.
