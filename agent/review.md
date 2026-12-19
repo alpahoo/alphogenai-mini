@@ -458,3 +458,7 @@ Audit + actions 2026-06-09 (go Paul) sur les 4 items de durcissement restants :
 - User explicitly authorizes targeted Modal corrections and necessary tests/config despite generic role restrictions. No production action authorized by this request.
 - SDK 1.6.3 refuses public spawn on generators and its deployed input-plane generator API exposes no pre-start call ID. Reuse the native control-plane submission used by SDK spawn via a small, explicitly private/version-locked adapter; keep native generator frame decoding. Test with actual SDK and mocked transport. Fail closed on version mismatch. Do not rely on best-effort call-graph discovery.
 - Cancellation acknowledgement can fail under network/service outage: expose GPU_CANCELLATION_FAILED, preserve reservation, never claim success or retry automatically. Submission response loss also remains an explicitly uncertain state. Availability within 5 minutes cannot be guaranteed by code.
+## SINGLE-TAKE-TEXT-LIMITS — 2026-12-19
+- Les limites ont été augmentées sans modifier le contrat de base de données ni le pipeline de génération.
+- Le test de taille maximale du prompt reste sous 20 000 caractères avec les nouveaux plafonds.
+- Les avertissements du build sont préexistants (images `<img>`, Edge Runtime Supabase, dépendance React Hook) et ne viennent pas de cette modification.
