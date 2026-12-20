@@ -17,6 +17,16 @@ export type HappyWanPoll =
   | { status: "ready"; videoUrl: string; billedCents?: number }
   | { status: "failed"; error: string };
 
+/** `videoSeconds`: how long the sent videos last together. The providers bill these seconds too. */
+export type SingleTakeInput = { prompt: string; seconds: number; resolution: "480p" | "720p" } & (
+  | { mode: "image"; imageUrl: string }
+  | { mode: "references"; imageUrls: string[]; videoUrls: string[]; videoSeconds: number; audioUrls: string[]; aspectRatio: "16:9" | "9:16" }
+  | { mode: "extend"; videoUrl: string; videoSeconds: number }
+);
+
+/** Whole cents, rounded up, without the noise of floats (0.07 * 100 = 7.000000000000001). */
+export const toCents = (usd: number) => Math.ceil(Number((usd * 100).toFixed(4)));
+
 /** `charged: "no"` = the provider refused it. `"unknown"` = it may be running: never resubmit blindly. */
 export class HappyWanSubmitError extends Error {
   constructor(message: string, readonly charged: "no" | "unknown") { super(message); }

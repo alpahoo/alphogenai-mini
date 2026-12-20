@@ -7,7 +7,9 @@
  *    happywan-image-to-video animates one exact first frame, without references;
  *    happywan-reference-to-video follows images, videos and voices, without a first frame;
  *    happywan-extend continues an existing video, with a prompt only;
- *  - price: POST /api/v1/models/{name}/estimate-cost with the same body, free;
+ *  - price: POST /api/v1/models/{name}/estimate-cost with the same body, free.
+ *    It forgets the seconds of the videos sent, which the model pages say are billed too, and the
+ *    balance must cover them: 45 s + a 45 s video in 720p was refused with $8.59 left (2026-12-20);
  *  - the prompt names references "Image1" / "Audio1", without a space;
  *  - poll: GET /api/v1/predictions/{id}/result, status queued | pending |
  *    processing | completed | failed | cancelled, video in `outputs[0]`;
@@ -16,7 +18,7 @@
  *    for every request, at no cost: seen in production on 2026-12-13. Such a
  *    key is refused before sending, and an image is never accepted as a block.
  */
-import { HappyWanSubmitError, compactReferenceNames, isPublicHttps, type HappyWanInput, type HappyWanPoll, type HappyWanTask } from "./happywan-types";
+import { HappyWanSubmitError, compactReferenceNames, isPublicHttps, toCents, type HappyWanInput, type HappyWanPoll, type HappyWanTask, type SingleTakeInput } from "./happywan-types";
 
 const API_ORIGIN = "https://api.muapi.ai";
 const REFERENCE_MODEL = "happywan-reference-to-video";
@@ -78,12 +80,6 @@ export function submitMuapi(input: HappyWanInput): Promise<HappyWanTask> {
   });
 }
 
-export type SingleTakeInput = { prompt: string; seconds: number; resolution: "480p" | "720p" } & (
-  | { mode: "image"; imageUrl: string }
-  | { mode: "references"; imageUrls: string[]; videoUrls: string[]; audioUrls: string[]; aspectRatio: "16:9" | "9:16" }
-  | { mode: "extend"; videoUrl: string }
-);
-
 function singleTakeRequest(input: SingleTakeInput): { model: string; payload: Record<string, unknown> } {
   const common = { prompt: input.prompt, duration: input.seconds, resolution: input.resolution, audio: true };
   switch (input.mode) {
@@ -102,7 +98,7 @@ export function submitMuapiSingleTake(input: SingleTakeInput): Promise<HappyWanT
   return sendTask(model, payload);
 }
 
-/** The provider's own price for this exact take, in cents, rounded up. Free call. Throws when the price cannot be read. */
+/** The provider's price for this exact take, in cents, rounded up: the most it can cost when videos are sent. Free call. Throws when the price cannot be read. */
 export async function quoteMuapiSingleTake(input: SingleTakeInput): Promise<number> {
   const { model, payload } = singleTakeRequest(input);
   const res = await fetch(`${API_ORIGIN}/api/v1/models/${model}/estimate-cost`, {
@@ -113,11 +109,19 @@ export async function quoteMuapiSingleTake(input: SingleTakeInput): Promise<numb
   const body = await res.json().catch(() => null) as { cost?: unknown } | null;
   const cost = body?.cost;
   if (typeof cost !== "number" || !Number.isFinite(cost) || cost <= 0) throw new Error("MuAPI price unreadable");
-  return toCents(cost);
+  const sent = input.mode === "image" ? 0 : Math.ceil(input.videoSeconds);
+  return toCents(cost * (input.seconds + sent) / input.seconds);
 }
 
-/** Whole cents, rounded up, without the noise of floats (0.07 * 100 = 7.000000000000001). */
-const toCents = (usd: number) => Math.ceil(Number((usd * 100).toFixed(4)));
+/** Dollars left, or null when it could not be read (or when bonuses make it unclear). Free call. */
+export async function muapiBalance(): Promise<number | null> {
+  try {
+    const res = await fetch(`${API_ORIGIN}/api/v1/account/balance`, { headers: headers(), cache: "no-store", signal: AbortSignal.timeout(8_000) });
+    const body = await res.json().catch(() => null) as { balance?: unknown; bonus_balances?: unknown } | null;
+    if (!res.ok || typeof body?.balance !== "number" || Object.keys(body.bonus_balances ?? {}).length > 0) return null;
+    return body.balance;
+  } catch { return null; }
+}
 
 async function sendTask(model: string, payload: Record<string, unknown>): Promise<HappyWanTask> {
   const auth = headers();

@@ -1,3 +1,14 @@
+## 2026-12-20 — Claude — Single take : Metaso en second fournisseur, prix des vidéos envoyées corrigé
+- Choix « Made by » MuAPI (défaut) ou Metaso sur `/admin/single-take`. Nouveau `lib/happywan-metaso.ts` ; le choix est
+  gardé dans `inputs.provider` (aucune migration ; absent = MuAPI). Metaso ne sait pas prolonger une vidéo.
+- Metaso est payé en points prépayés ; les centimes affichés sont leur valeur (1574 points = 10,80 ¥, 6,70 ¥ pour 1 $).
+  `Idempotency-Key` = identifiant de la prise : une réponse perdue est redemandée une fois, sans double facture.
+- Prix MuAPI : son devis gratuit oublie les secondes des vidéos envoyées. La page les mesure et affiche un prix maximum.
+  Constats : 45 s + vidéo de 45 s en 720p refusé (402) avec 8,59 $ ; la prise `e35efea8` (15 s + vidéo de 4,46 s) a été
+  débitée 0,50 $, moins que la règle publiée. Avertissement quand le solde ne suffit pas, chez les deux.
+- Validation : 1858 tests Vitest, TypeScript, build et lint OK ; devis réels gratuits lus avec ce code ; page contrôlée avec de fausses données.
+- Non testé : envoi payant à Metaso par cette route, accès de Metaso aux fichiers R2, voix de 45 s.
+
 ## 2026-12-19 — Claude — Single take HappyWan (admin, éteint par défaut) : code prêt, rien en ligne
 - Nouvelle page `/admin/single-take` : un plan continu de 5 à 45 s avec dialogue (480p ou 720p), de trois façons
   que le modèle ne permet pas de mélanger : une image (1re image exacte), des références (10 images, 5 vidéos,

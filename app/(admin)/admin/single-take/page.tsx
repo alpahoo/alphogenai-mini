@@ -3,22 +3,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clapperboard, Loader2, Upload, X } from "lucide-react";
 import {
-  CAMERAS, LANGUAGES, MAX_IMAGES, MAX_NOTE, MAX_OFFSCREEN, MAX_SCENE, MAX_SCRIPT, MAX_VIDEOS, MAX_VOICES, TAKE_ASPECTS, TAKE_RESOLUTIONS, TAKE_SECONDS,
-  VOICE_MIN_SECONDS, type TakeInputs, type TakeMode, type TakeReference,
+  CAMERAS, LANGUAGES, MAX_IMAGES, MAX_NOTE, MAX_OFFSCREEN, MAX_SCENE, MAX_SCRIPT, MAX_VIDEOS, MAX_VOICES, TAKE_ASPECTS, TAKE_PROVIDERS, TAKE_RESOLUTIONS, TAKE_SECONDS,
+  VOICE_MIN_SECONDS, sentVideoSeconds, type TakeInputs, type TakeMode, type TakeProvider, type TakeReference,
 } from "@/lib/single-take";
 import { VOICE_SAMPLE_SECONDS, voiceSampleFrom } from "@/lib/voice-sample";
 
 const API = "/api/admin/single-take";
 const POLL_MS = 15_000;
 
-type Quote = { id: string; cents: number; max_cents: number; within_cap: boolean; prompt: string; warnings: string[] };
+/** `inputs` is exactly what was priced: the same is sent when paying. */
+type Quote = { id: string; inputs: TakeInputs; cents: number; credits?: number; max_cents: number; within_cap: boolean; prompt: string; warnings: string[] };
 type Take = {
   id: string; status: "submitting" | "processing" | "ready" | "failed" | "uncertain"; seconds: number; resolution: string; cents: number; billed_cents: number | null;
   video_url: string | null; error: string | null; can_check: boolean; created_at: string; inputs: TakeInputs;
 };
 
 const EMPTY: TakeInputs = {
-  mode: "image", image_url: "", images: [], videos: [], voices: [], voices_agreed: false, video_url: "", aspect: "16:9",
+  provider: "muapi", mode: "image", image_url: "", images: [], videos: [], voices: [], voices_agreed: false, video_url: "", video_seconds: 0, aspect: "16:9",
   scene: "", offscreen: "", script: "", camera: "push_in", language: "fr", seconds: 15, resolution: "480p",
 };
 const MODES: [TakeMode, string, string][] = [
@@ -38,6 +39,8 @@ const SCRIPT_EXAMPLE = `0-4s: Vincent looks up, calm: "Nom. Prénom." Theo, off 
 7-12s: Vincent, quietly: "Le badge, tu l'as eu où ?"`;
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+/** MuAPI sometimes bills less than its own rule when a video is sent. */
+const quoteIsMaximum = (q: Quote) => q.inputs.provider === "muapi" && sentVideoSeconds(q.inputs) > 0;
 const isOpen = (t: Take) => t.status === "submitting" || t.status === "processing";
 const button = "rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50";
 const quiet = "rounded-md border border-border px-3 py-1.5 text-sm disabled:opacity-50";
@@ -51,6 +54,26 @@ async function call<T>(body?: Record<string, unknown>): Promise<T> {
   const json = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(json.error || `Error ${res.status}`);
   return json as T;
+}
+
+/** How long a video lasts, read by the browser: the providers bill the seconds of the videos they are sent. */
+function videoLength(url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const video = document.createElement("video");
+    const fail = () => done(() => reject(new Error("The length of a video cannot be read. Check its address, or use an MP4 (H.264) file.")));
+    const timer = setTimeout(fail, 20_000);
+    const done = (end: () => void) => { clearTimeout(timer); video.onloadedmetadata = null; video.onerror = null; video.removeAttribute("src"); end(); };
+    video.preload = "metadata";
+    video.onloadedmetadata = () => { const s = video.duration; if (Number.isFinite(s) && s > 0) done(() => resolve(s)); else fail(); };
+    video.onerror = fail;
+    video.src = url.trim();
+  });
+}
+
+async function withVideoLengths(form: TakeInputs): Promise<TakeInputs> {
+  if (form.mode === "extend") return { ...form, video_seconds: await videoLength(form.video_url) };
+  if (form.mode !== "references") return form;
+  return { ...form, videos: await Promise.all(form.videos.map(async (v) => ({ ...v, seconds: await videoLength(v.url) }))) };
 }
 
 /** Sends one file and returns its public address. */
@@ -79,16 +102,16 @@ function Preview({ url }: { url: string }) {
   return <img src={url} alt="" className="mt-2 max-h-40 w-fit max-w-full rounded-md" />;
 }
 
-function References({ title, hint, items, max, accept, disabled, onChange, onFile }: {
-  title: string; hint: string; items: TakeReference[]; max: number; accept: string; disabled: boolean;
-  onChange: (items: TakeReference[]) => void; onFile: (file: File) => void;
+function References<T extends TakeReference>({ title, hint, items, blank, max, accept, disabled, onChange, onFile }: {
+  title: string; hint: string; items: T[]; blank: T; max: number; accept: string; disabled: boolean;
+  onChange: (items: T[]) => void; onFile: (file: File) => void;
 }) {
   const set = (n: number, patch: Partial<TakeReference>) => onChange(items.map((x, k) => (k === n ? { ...x, ...patch } : x)));
   return (
     <div className="grid gap-2 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{title}</span>
         {items.length < max && <div className="flex gap-2">
-          <button type="button" className={quiet} disabled={disabled} onClick={() => onChange([...items, { url: "", note: "" }])}>Paste an address</button>
+          <button type="button" className={quiet} disabled={disabled} onClick={() => onChange([...items, blank])}>Paste an address</button>
           <FileButton label={`Upload: ${title}`} accept={accept} disabled={disabled} onFile={onFile} /></div>}
       </div>
       {items.map((r, n) => (
@@ -106,7 +129,7 @@ function References({ title, hint, items, max, accept, disabled, onChange, onFil
 
 export default function SingleTakePage() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [warning, setWarning] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<Partial<Record<TakeProvider, string | null>>>({});
   const [takes, setTakes] = useState<Take[]>([]);
   const [form, setForm] = useState<TakeInputs>(EMPTY);
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -114,6 +137,8 @@ export default function SingleTakePage() {
   const [error, setError] = useState<string | null>(null);
   // Guards the paid button against a double click before React re-renders.
   const lock = useRef(false);
+  // A price that comes back after an edit is for another take: it is dropped.
+  const edits = useRef(0);
 
   const act = useCallback(async (work: () => Promise<void>) => {
     if (lock.current) return;
@@ -125,9 +150,9 @@ export default function SingleTakePage() {
   }, []);
 
   const loadList = useCallback(async () => {
-    const list = await call<{ enabled: boolean; provider_warning?: string | null; takes: Take[] }>();
+    const list = await call<{ enabled: boolean; provider_warnings?: Partial<Record<TakeProvider, string | null>>; takes: Take[] }>();
     setEnabled(list.enabled);
-    setWarning(list.provider_warning ?? null);
+    setWarnings(list.provider_warnings ?? {});
     setTakes(list.takes);
   }, []);
   useEffect(() => { void act(loadList); }, [act, loadList]);
@@ -152,13 +177,14 @@ export default function SingleTakePage() {
 
   const edit = (patch: Partial<TakeInputs> | ((now: TakeInputs) => Partial<TakeInputs>)) => {
     setForm((f) => ({ ...f, ...(typeof patch === "function" ? patch(f) : patch) }));
+    edits.current++;
     setQuote(null); // the price on screen must match what will be sent
   };
 
   const pay = () => quote && act(async () => {
     // Refresh even on error: a doubtful send must show up in the list.
     try {
-      const { take } = await call<{ take: Take }>({ action: "start", ...form, id: quote.id, confirm_cents: quote.cents });
+      const { take } = await call<{ take: Take }>({ action: "start", ...quote.inputs, id: quote.id, confirm_cents: quote.cents });
       replace(take);
     } catch (e) {
       await loadList().catch(() => {});
@@ -176,6 +202,7 @@ export default function SingleTakePage() {
     references: form.images.length + form.videos.length > 0 && filled(form.images) && filled(form.videos)
       && form.voices.every((v) => v.name.trim()) && (form.voices.length === 0 || form.voices_agreed),
   }[form.mode];
+  const warning = warnings[form.provider];
   const complete = source && !!form.scene.trim() && !!form.script.trim();
   return (
     <div className="mx-auto max-w-4xl space-y-6">
@@ -194,10 +221,21 @@ export default function SingleTakePage() {
           <div className="grid gap-2 sm:grid-cols-3">
             {MODES.map(([mode, title, help]) => (
               <label key={mode} className={`grid cursor-pointer gap-1 rounded-md border p-3 ${form.mode === mode ? "border-primary bg-primary/10" : "border-border"}`}>
-                <span className="flex items-center gap-2 font-medium"><input type="radio" name="mode" checked={form.mode === mode} onChange={() => edit({ mode })} />{title}</span>
+                <span className="flex items-center gap-2 font-medium"><input type="radio" name="mode" checked={form.mode === mode} onChange={() => edit(mode === "extend" ? { mode, provider: "muapi" } : { mode })} />{title}</span>
                 <span className="text-xs text-muted-foreground">{help}</span>
               </label>))}
           </div>
+        </fieldset>
+
+        <fieldset className="grid gap-2 text-sm"><legend className="mb-2 font-medium">Made by</legend>
+          <div className="flex flex-wrap gap-4">
+            {Object.entries(TAKE_PROVIDERS).map(([key, name]) => (
+              <label key={key} className="flex items-center gap-2">
+                <input type="radio" name="provider" checked={form.provider === key} disabled={key === "metaso" && form.mode === "extend"} onChange={() => edit({ provider: key as TakeProvider })} />{name}</label>))}
+          </div>
+          <p className="text-xs text-muted-foreground">{form.mode === "extend"
+            ? "Only MuAPI can continue a video."
+            : "The same HappyWan model. Metaso costs about half, paid with its own credits; your files go to its servers in China."}</p>
         </fieldset>
 
         {form.mode === "image" && (
@@ -221,10 +259,10 @@ export default function SingleTakePage() {
         )}
 
         {form.mode === "references" && (<>
-          <References title="Reference images" hint="VINCENT: his face, hair and navy suit" items={form.images} max={MAX_IMAGES} accept={IMAGE_TYPES} disabled={busy}
+          <References title="Reference images" hint="VINCENT: his face, hair and navy suit" items={form.images} blank={{ url: "", note: "" }} max={MAX_IMAGES} accept={IMAGE_TYPES} disabled={busy}
             onChange={(images) => edit({ images })} onFile={(f) => act(async () => { const url = await send(f); edit((now) => ({ images: [...now.images, { url, note: "" }] })); })} />
-          <References title="Reference videos (optional)" hint="the slow camera movement" items={form.videos} max={MAX_VIDEOS} accept={VIDEO_TYPES} disabled={busy}
-            onChange={(videos) => edit({ videos })} onFile={(f) => act(async () => { const url = await send(f); edit((now) => ({ videos: [...now.videos, { url, note: "" }] })); })} />
+          <References title="Reference videos (optional)" hint="the slow camera movement" items={form.videos} blank={{ url: "", note: "", seconds: 0 }} max={MAX_VIDEOS} accept={VIDEO_TYPES} disabled={busy}
+            onChange={(videos) => edit({ videos })} onFile={(f) => act(async () => { const url = await send(f); edit((now) => ({ videos: [...now.videos, { url, note: "", seconds: 0 }] })); })} />
 
           <div className="grid gap-2 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">Voices (optional)</span>
@@ -277,18 +315,21 @@ export default function SingleTakePage() {
         </div>
         <button className={`${button} w-fit`} disabled={busy || !complete} onClick={() => act(async () => {
           setQuote(null);
-          setQuote({ ...(await call<Omit<Quote, "id">>({ action: "quote", ...form })), id: crypto.randomUUID() });
+          const version = edits.current;
+          const inputs = await withVideoLengths(form);
+          const price = await call<Omit<Quote, "id" | "inputs">>({ action: "quote", ...inputs });
+          if (version === edits.current) setQuote({ ...price, inputs, id: crypto.randomUUID() });
         })}>{busy ? <Loader2 className="h-4 w-4 animate-spin" aria-label="Working" /> : "Get the price (free)"}</button>
 
         {quote && (
           <div className="grid gap-3 border-t border-border pt-4 text-sm">
-            <p className="font-medium">{form.mode === "extend" ? "+" : ""}{form.seconds} s in {form.resolution}: {usd(quote.cents)}</p>
+            <p className="font-medium">{form.mode === "extend" ? "+" : ""}{form.seconds} s in {form.resolution} at {TAKE_PROVIDERS[form.provider]}: {quoteIsMaximum(quote) ? "up to " : ""}{usd(quote.cents)}{quote.credits !== undefined && ` (${quote.credits} credits)`}</p>
             {quote.warnings.map((w) => <p key={w} className={`${alertBox} border-amber-500/40 bg-amber-500/10`}>{w}</p>)}
             <details><summary className="cursor-pointer text-muted-foreground">Prompt sent</summary>
               <p className="mt-2 whitespace-pre-wrap text-xs text-muted-foreground">{quote.prompt}</p></details>
             {!quote.within_cap ? <p>Above the {usd(quote.max_cents)} cap: choose a shorter take or 480p.</p>
               : openId ? <p>A take is already being made: wait for it to finish.</p>
-              : <button className={`${button} w-fit`} disabled={busy || !!warning} onClick={() => void pay()}>Pay {usd(quote.cents)} and make the take</button>}
+              : <button className={`${button} w-fit`} disabled={busy || !!warning} onClick={() => void pay()}>Pay {quoteIsMaximum(quote) ? "up to " : ""}{usd(quote.cents)} and make the take</button>}
           </div>
         )}
       </section>
@@ -299,7 +340,7 @@ export default function SingleTakePage() {
             <article key={t.id} className="grid gap-2 rounded-lg border border-border bg-card p-4 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="flex items-center gap-2"><span className="font-medium">{STATUS[t.status]}</span>
-                  <span className="text-muted-foreground">{t.inputs.mode === "extend" ? "+" : ""}{t.seconds} s · {t.resolution} · {usd(t.billed_cents ?? t.cents)} · {new Date(t.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span>
+                  <span className="text-muted-foreground">{t.inputs.mode === "extend" ? "+" : ""}{t.seconds} s · {t.resolution} · {TAKE_PROVIDERS[t.inputs.provider ?? "muapi"]} · {usd(t.billed_cents ?? t.cents)} · {new Date(t.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span>
                   {isOpen(t) && <Loader2 className="h-4 w-4 animate-spin" aria-label="In progress" />}</p>
                 <div className="flex flex-wrap gap-2">
                   {t.status === "uncertain" && t.can_check && (
@@ -312,10 +353,10 @@ export default function SingleTakePage() {
                     }}>Checked: close it</button>)}
                   {t.video_url && (
                     <button className={quiet} disabled={busy} onClick={() => {
-                      edit({ mode: "extend", video_url: t.video_url!, scene: t.inputs.scene, offscreen: t.inputs.offscreen, language: t.inputs.language, resolution: t.resolution as TakeInputs["resolution"], script: "" });
+                      edit({ provider: "muapi", mode: "extend", video_url: t.video_url!, scene: t.inputs.scene, offscreen: t.inputs.offscreen, language: t.inputs.language, resolution: t.resolution as TakeInputs["resolution"], script: "" });
                       window.scrollTo({ top: 0, behavior: "smooth" });
                     }}>Continue this take</button>)}
-                  <button className={quiet} disabled={busy} onClick={() => { edit(t.inputs); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Use these settings</button>
+                  <button className={quiet} disabled={busy} onClick={() => { edit({ ...t.inputs, provider: t.inputs.provider ?? "muapi" }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Use these settings</button>
                 </div>
               </div>
               {isOpen(t) && <p className="text-muted-foreground">It takes a few minutes. You can leave this page and come back.</p>}

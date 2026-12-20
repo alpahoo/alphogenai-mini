@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "../middleware";
 import { createServiceClient } from "@/lib/supabase/service";
 import { downloadAndUploadToR2 } from "@/lib/r2";
-import { HappyWanSubmitError, isPublicHttps } from "@/lib/happywan-types";
-import { muapiKeyIsTest, pollMuapi, quoteMuapiSingleTake, submitMuapiSingleTake, type SingleTakeInput } from "@/lib/happywan-muapi";
-import { TakeInputError, buildTakePrompt, parseTakeInputs, takeUrls, takeWarnings, type TakeInputs } from "@/lib/single-take";
+import { HappyWanSubmitError, isPublicHttps, type SingleTakeInput } from "@/lib/happywan-types";
+import { muapiBalance, muapiKeyIsTest, pollMuapi, quoteMuapiSingleTake, submitMuapiSingleTake } from "@/lib/happywan-muapi";
+import { isMetasoTask, metasoBalance, pollMetaso, quoteMetasoSingleTake, submitMetasoSingleTake } from "@/lib/happywan-metaso";
+import { TakeInputError, buildTakePrompt, parseTakeInputs, sentVideoSeconds, takeUrls, takeWarnings, type TakeInputs, type TakeProvider } from "@/lib/single-take";
 
 /**
  * /api/admin/single-take — one continuous shot (HappyWan) from an image, from references and voices, or as the
- * rest of an existing video. Admin only, off by default.
+ * rest of an existing video. Made by MuAPI or Metaso, as chosen on the page. Admin only, off by default.
  *
  *   GET                     the administrator's last takes
  *   POST { action: "quote" }  free: the provider's own price, the prompt, advice
@@ -22,11 +23,11 @@ import { TakeInputError, buildTakePrompt, parseTakeInputs, takeUrls, takeWarning
  *  - one open take at a time (unique index);
  *  - an unclear answer is never resent: the administrator checks the provider's dashboard first.
  */
-export const maxDuration = 60;
+export const maxDuration = 120; // Metaso fetches the files before it answers
 
 const TABLE = "single_takes";
 const DEFAULT_MAX_CENTS = 500;
-const STUCK_SUBMIT_MS = 2 * 60_000;
+const STUCK_SUBMIT_MS = 3 * 60_000; // longer than maxDuration
 const STUCK_PROCESSING_MS = 60 * 60_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -69,7 +70,7 @@ export async function GET(request: NextRequest) {
     if (error) throw error;
     return NextResponse.json({
       enabled: true,
-      provider_warning: await keyWarning(),
+      provider_warnings: { muapi: await muapiKeyWarning(), metaso: process.env.METASO_API_KEY ? null : "METASO_API_KEY is missing in Vercel: you can see Metaso's price, but nothing can be sent." } satisfies Record<TakeProvider, string | null>,
       takes: ((data ?? []) as TakeRow[]).map(publicTake),
     });
   } catch (e) { return failure(e); }
@@ -97,7 +98,7 @@ function failure(e: unknown) {
   return NextResponse.json({ error: "Internal server error" }, { status: 500 });
 }
 
-async function keyWarning(): Promise<string | null> {
+async function muapiKeyWarning(): Promise<string | null> {
   if (!process.env.MUAPI_API_KEY) return "MUAPI_API_KEY is missing: nothing can be sent.";
   return (await muapiKeyIsTest()) === true
     ? "MUAPI_API_KEY is a TEST key: it returns a fake image instead of a video. Nothing will be sent until the real key is in place."
@@ -115,30 +116,45 @@ function takeOf(i: TakeInputs): SingleTakeInput {
   const common = { prompt: buildTakePrompt(i), seconds: i.seconds, resolution: i.resolution };
   const urls = (refs: { url: string }[]) => refs.map((r) => r.url);
   if (i.mode === "references") {
-    return { ...common, mode: i.mode, imageUrls: urls(i.images), videoUrls: urls(i.videos), audioUrls: urls(i.voices), aspectRatio: i.aspect };
+    return { ...common, mode: i.mode, imageUrls: urls(i.images), videoUrls: urls(i.videos), videoSeconds: sentVideoSeconds(i), audioUrls: urls(i.voices), aspectRatio: i.aspect };
   }
-  return i.mode === "extend" ? { ...common, mode: i.mode, videoUrl: i.video_url } : { ...common, mode: i.mode, imageUrl: i.image_url };
+  return i.mode === "extend" ? { ...common, mode: i.mode, videoUrl: i.video_url, videoSeconds: i.video_seconds } : { ...common, mode: i.mode, imageUrl: i.image_url };
 }
 
-async function priceOf(inputs: TakeInputs): Promise<number> {
-  try { return await quoteMuapiSingleTake(takeOf(inputs)); } catch (e) {
+/** `credits`: what Metaso really debits; its cents are only their value. */
+async function priceOf(inputs: TakeInputs): Promise<{ cents: number; credits?: number }> {
+  const take = takeOf(inputs);
+  try { return inputs.provider === "metaso" ? await quoteMetasoSingleTake(take) : { cents: await quoteMuapiSingleTake(take) }; } catch (e) {
     if (e instanceof HappyWanSubmitError) throw new HttpError(503, e.message);
     console.warn("[single-take] price", e);
     throw new HttpError(502, "The provider's price is unavailable right now. Nothing was sent.");
   }
 }
 
+/** Only advice: the provider decides, and a refusal costs nothing. */
+async function balanceWarning(price: { cents: number; credits?: number }): Promise<string[]> {
+  if (price.credits !== undefined) {
+    const left = await metasoBalance();
+    return left !== null && left < price.credits ? [`Only ${left} credits left at Metaso for ${price.credits} needed: top up first, or the take will be refused.`] : [];
+  }
+  const left = await muapiBalance();
+  return left !== null && left * 100 < price.cents ? [`Only $${left.toFixed(2)} left at MuAPI for ${usd(price.cents)} needed: top up first, or the take will be refused.`] : [];
+}
+
 async function quote(inputs: TakeInputs) {
-  const cents = await priceOf(inputs);
+  const price = await priceOf(inputs);
   const cap = maxCents();
-  return { cents, max_cents: cap, within_cap: cents <= cap, prompt: buildTakePrompt(inputs), warnings: takeWarnings(inputs) };
+  return {
+    ...price, max_cents: cap, within_cap: price.cents <= cap, prompt: buildTakePrompt(inputs),
+    warnings: [...await balanceWarning(price), ...takeWarnings(inputs)],
+  };
 }
 
 async function start(service: Service, body: Record<string, unknown>, userId: string) {
   const inputs = readInputs(body);
   const id = typeof body.id === "string" && UUID.test(body.id) ? body.id.toLowerCase() : null;
   if (!id) throw new HttpError(400, "Ask for the price first.");
-  const cents = await priceOf(inputs);
+  const { cents } = await priceOf(inputs);
   if (cents > maxCents()) throw new HttpError(400, `This take costs ${usd(cents)}, above the ${usd(maxCents())} cap.`);
   if (body.confirm_cents !== cents) throw new HttpError(409, `The price is now ${usd(cents)}. Confirm this amount to start.`);
 
@@ -160,7 +176,7 @@ async function start(service: Service, body: Record<string, unknown>, userId: st
 
   let patch: Record<string, unknown>;
   try {
-    const task = await submitMuapiSingleTake(take);
+    const task = inputs.provider === "metaso" ? await submitMetasoSingleTake(take, id) : await submitMuapiSingleTake(take);
     patch = { status: "processing", request_id: task.requestId, status_url: task.statusUrl };
   } catch (e) {
     const refused = e instanceof HappyWanSubmitError && e.charged === "no";
@@ -197,7 +213,7 @@ async function poll(service: Service, rawId: unknown, userId: string) {
   // A doubtful take that has an address can still be finished: asking again is free.
   if (row.status_url && (row.status === "processing" || row.status === "uncertain")) {
     try {
-      const result = await pollMuapi(row.status_url);
+      const result = await (isMetasoTask(row.status_url) ? pollMetaso : pollMuapi)(row.status_url);
       if (result.status === "failed") await mark({ status: "failed", error_message: result.error });
       if (result.status === "ready") {
         await mark({ status: "ready", video_url: await downloadAndUploadToR2(result.videoUrl, `single-take/${row.id}.mp4`), billed_cents: result.billedCents ?? null, error_message: null });

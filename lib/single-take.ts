@@ -37,8 +37,13 @@ export const TAKE_MODES = ["image", "references", "extend"] as const;
 export type TakeMode = (typeof TAKE_MODES)[number];
 export const TAKE_ASPECTS = ["16:9", "9:16"] as const;
 
+export const TAKE_PROVIDERS = { muapi: "MuAPI", metaso: "Metaso" } as const;
+export type TakeProvider = keyof typeof TAKE_PROVIDERS;
+
 /** `note` tells the model what to take from the file: "VINCENT's face and suit". */
 export interface TakeReference { url: string; note: string }
+/** `seconds` is measured by the page: the providers bill the seconds of the videos they are sent. */
+export interface TakeVideo extends TakeReference { seconds: number }
 /** `name` is the character who has this voice, as written in the script. */
 export interface TakeVoice { url: string; name: string; seconds: number }
 
@@ -48,19 +53,24 @@ export const MAX_VOICES = 5;
 export const VOICE_MIN_SECONDS = 2;
 /** All the voice samples of one take together (limit published by two sellers of the model). */
 export const VOICES_MAX_TOTAL_SECONDS = 45;
+/** Metaso: reference videos together. Half a second of margin for the "45-second" clips that last 45.06 s. */
+const METASO_VIDEOS_MAX_SECONDS = 45.5;
 /** Detailed instructions for what the model should take from a reference file. */
 export const MAX_NOTE = 600;
 const MAX_NAME = 40;
 
 /** What the form sends, once checked. Stored with the take so it can be used again. What the mode does not use is empty. */
 export interface TakeInputs {
+  /** Missing on takes made before 2026-12-20: they all went to MuAPI. */
+  provider: TakeProvider;
   mode: TakeMode;
   image_url: string;
   images: TakeReference[];
-  videos: TakeReference[];
+  videos: TakeVideo[];
   voices: TakeVoice[];
   voices_agreed: boolean;
   video_url: string;
+  video_seconds: number;
   aspect: (typeof TAKE_ASPECTS)[number];
   scene: string;
   offscreen: string;
@@ -106,18 +116,35 @@ const references = (value: unknown, label: string, max: number): TakeReference[]
     note: oneLine(text(item.note, `${label} ${i + 1}, what to take from it`, MAX_NOTE, true)),
   }));
 
+/** Without it the price would be wrong, so nothing can be sent. */
+function videoSeconds(value: unknown, label: string): number {
+  const seconds = Number(value);
+  if (!(seconds > 0) || !Number.isFinite(seconds)) throw new TakeInputError(`${label}: its length cannot be read, so its price cannot either. Use an MP4 (H.264) file.`);
+  return seconds;
+}
+
+function parseVideos(value: unknown): TakeVideo[] {
+  const raw = list(value, "Reference video", MAX_VIDEOS);
+  return references(value, "Reference video", MAX_VIDEOS).map((r, i) => ({ ...r, seconds: videoSeconds(raw[i].seconds, `Reference video ${i + 1}`) }));
+}
+
 function parseVoices(value: unknown): TakeVoice[] {
   const voices = list(value, "Voice", MAX_VOICES).map((item, i) => {
     const seconds = Number(item.seconds);
     if (!(seconds >= VOICE_MIN_SECONDS)) throw new TakeInputError(`Voice ${i + 1}: the recording must last ${VOICE_MIN_SECONDS} seconds or more.`);
     return { url: text(item.url, `Voice ${i + 1}`, MAX_URL, true), name: oneLine(text(item.name, `Voice ${i + 1}, whose voice it is`, MAX_NAME, true)), seconds };
   });
-  if (voices.reduce((sum, v) => sum + v.seconds, 0) > VOICES_MAX_TOTAL_SECONDS) {
+  if (sumSeconds(voices) > VOICES_MAX_TOTAL_SECONDS) {
     throw new TakeInputError(`The voice recordings must not last more than ${VOICES_MAX_TOTAL_SECONDS} seconds together.`);
   }
   if (new Set(voices.map((v) => v.name.toLowerCase())).size !== voices.length) throw new TakeInputError("Two voices have the same name.");
   return voices;
 }
+
+const sumSeconds = (items: { seconds: number }[]) => items.reduce((sum, x) => sum + x.seconds, 0);
+
+/** Seconds of video sent to the provider, billed on top of the new ones. */
+export const sentVideoSeconds = (i: TakeInputs): number => (i.mode === "extend" ? i.video_seconds : sumSeconds(i.videos));
 
 /** Every file the provider will fetch. The server checks that each address is public. */
 export const takeUrls = (i: TakeInputs): string[] =>
@@ -127,18 +154,24 @@ export const takeUrls = (i: TakeInputs): string[] =>
 export function parseTakeInputs(body: Record<string, unknown>): TakeInputs {
   const mode = choice(body.mode, TAKE_MODES, "Start from");
   const refs = mode === "references";
+  const provider = choice(body.provider ?? "muapi", Object.keys(TAKE_PROVIDERS) as TakeProvider[], "Provider");
+  if (provider === "metaso" && mode === "extend") throw new TakeInputError("Metaso cannot continue a video: choose MuAPI.");
   const images = refs ? references(body.images, "Reference image", MAX_IMAGES) : [];
-  const videos = refs ? references(body.videos, "Reference video", MAX_VIDEOS) : [];
+  const videos = refs ? parseVideos(body.videos) : [];
   const voices = refs ? parseVoices(body.voices) : [];
   if (refs && images.length + videos.length === 0) throw new TakeInputError("Add at least one reference image or video.");
+  if (provider === "metaso" && sumSeconds(videos) > METASO_VIDEOS_MAX_SECONDS) {
+    throw new TakeInputError("Metaso accepts 45 seconds of reference videos together at most.");
+  }
   if (voices.length > 0 && body.voices_agreed !== true) {
     throw new TakeInputError("Confirm that each voice is yours, or that its owner agreed.");
   }
   return {
-    mode, images, videos, voices,
+    provider, mode, images, videos, voices,
     voices_agreed: voices.length > 0,
     image_url: mode === "image" ? text(body.image_url, "Start image", MAX_URL, true) : "",
     video_url: mode === "extend" ? text(body.video_url, "Video to continue", MAX_URL, true) : "",
+    video_seconds: mode === "extend" ? videoSeconds(body.video_seconds, "Video to continue") : 0,
     aspect: refs ? choice(body.aspect, TAKE_ASPECTS, "Format") : "16:9",
     scene: text(body.scene, "Scene", MAX_SCENE, true),
     offscreen: text(body.offscreen, "Person off camera", MAX_OFFSCREEN, false),
@@ -155,14 +188,19 @@ const FRAMING: Record<TakeMode, string> = {
   image: "the input image", references: "the opening frame", extend: "the last frame of the input video",
 };
 
+/** Metaso's documentation names references in Chinese: give both names where each one is introduced. */
+const METASO_NAMES = { Image: "图", Video: "视频", Audio: "音频" } as const;
+const named = (i: TakeInputs, kind: keyof typeof METASO_NAMES, n: number) =>
+  `${kind}${n + 1}${i.provider === "metaso" ? ` (${METASO_NAMES[kind]}${n + 1})` : ""}`;
+
 function opening(i: TakeInputs): string {
   if (i.mode === "image") return `START FRAME: exactly the input image. ${i.scene}`;
   if (i.mode === "extend") {
     return `CONTINUATION: the action goes on from the exact last frame of the input video, in the same shot, without a cut, a jump or a pause. The same people keep the same faces and the same voices. ${i.scene}`;
   }
   const refs = [
-    ...i.images.map((r, n) => `Image${n + 1}: ${r.note}.`),
-    ...i.videos.map((r, n) => `Video${n + 1}: ${r.note}.`),
+    ...i.images.map((r, n) => `${named(i, "Image", n)}: ${r.note}.`),
+    ...i.videos.map((r, n) => `${named(i, "Video", n)}: ${r.note}.`),
   ];
   return `REFERENCES: ${refs.join(" ")}\n\nSCENE: ${i.scene}`;
 }
@@ -170,7 +208,7 @@ function opening(i: TakeInputs): string {
 export function buildTakePrompt(i: TakeInputs): string {
   const source = i.mode === "references" ? "the reference images" : i.mode === "extend" ? "the input video" : "the input image";
   const samples = i.voices.length
-    ? ` ${i.voices.map((v, n) => `Audio${n + 1} is the voice of ${v.name}: every line of ${v.name} is in the voice of Audio${n + 1}, from the very first word.`).join(" ")} Take only the voice from these recordings, never their words${i.voices.length > 1 ? ", and never swap the voices" : ""}.`
+    ? ` ${i.voices.map((v, n) => `${named(i, "Audio", n)} is the voice of ${v.name}: every line of ${v.name} is in the voice of Audio${n + 1}, from the very first word.`).join(" ")} Take only the voice from these recordings, never their words${i.voices.length > 1 ? ", and never swap the voices" : ""}.`
     : "";
   const voices = i.offscreen
     ? ` The person off camera is only heard: ${i.offscreen.replace(/[.\s]+$/, "")}. This voice is clearly different from the main character's. While it speaks, the main character's mouth stays closed and they listen.`
@@ -215,6 +253,8 @@ export function takeWarnings(i: TakeInputs): string[] {
   else if (end > i.seconds) out.push(`The script runs to ${end} s but the take lasts ${i.seconds} s: the end would be cut.`);
   if (i.mode === "references") out.push("The references guide the model: the framing may differ from your images. For an exact first frame, start from one image.");
   if (i.mode === "extend") out.push("Time the script from 0: it only covers the new part. Faces and voices can change a little at the join.");
+  const sent = Math.ceil(sentVideoSeconds(i));
+  if (sent > 0) out.push(`The ${sent} s of video you send count in the price, on top of the ${i.seconds} new seconds.${i.mode === "references" ? " Without a reference video, the take costs less." : ""}`);
   const mute = i.voices.filter((v) => !i.script.toLowerCase().includes(v.name.toLowerCase()));
   if (mute.length) out.push(`The script never names ${mute.map((v) => v.name).join(", ")}: the model cannot tell which lines use this voice.`);
   if (i.offscreen && i.voices.length < 2) out.push("The two voices can come out almost alike, even when the prompt asks for a difference. Listen to them first.");
