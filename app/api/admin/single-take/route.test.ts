@@ -55,10 +55,24 @@ const MODELS = ["happywan-image-to-video", "happywan-reference-to-video", "happy
 let submits: Row[];
 let quoted: Row[];
 let cost: number;
+let balance: number;
+let credits: { price: number; left: number; billed: number | null };
+let metasoReplies: (() => Response | Promise<Response>)[];
+let metasoTask: () => Response;
 let isTest: boolean;
 let submitReply: () => Response | Promise<Response>;
 let result: () => Response;
+const METASO = "https://metaso.cn/api/minimax/v2";
 const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
+  if (url === `${METASO}/credits/estimate`) { quoted.push(JSON.parse(String(init?.body))); return json({ errCode: 0, data: { totalCreditCost: credits.price } }); }
+  if (url === `${METASO}/credits/balance`) return json({ balance: credits.left });
+  if (url === `${METASO}/video_generation`) {
+    submits.push({ key: (init?.headers as Record<string, string>)["Idempotency-Key"], ...JSON.parse(String(init?.body)) });
+    return (metasoReplies.shift() ?? (() => json({ task_id: "424" })))();
+  }
+  if (url === `${METASO}/query/video_generation/424`) return metasoTask();
+  if (url === `${METASO}/query/video_generation/424/usage`) return credits.billed === null ? json({}, 500) : json({ total_credits: credits.billed });
+  if (url === `${API}/account/balance`) return json({ balance, bonus_balances: {} });
   if (url === `${API}/key/info`) return json({ is_test: isTest });
   const model = MODELS.find((m) => url === `${API}/${m}` || url === `${API}/models/${m}/estimate-cost`);
   if (model && url.endsWith("/estimate-cost")) { quoted.push({ model, ...JSON.parse(String(init?.body)) }); return json({ cost }); }
@@ -80,13 +94,17 @@ const poll = (id = ID) => post({ action: "poll", id });
 const old = (key: string, minutes: number) => { rows[0][key] = new Date(Date.now() - minutes * 60_000).toISOString(); };
 
 beforeEach(() => {
-  rows = []; submits = []; quoted = []; cost = 0.75; isTest = false; updateError = null;
+  rows = []; submits = []; quoted = []; cost = 0.75; balance = 50; isTest = false; updateError = null;
   submitReply = () => json({ request_id: "req-1", status: "processing" });
   result = () => json({ status: "completed", outputs: ["https://cdn.muapi.ai/x.mp4"] });
+  credits = { price: 393.45, left: 5000, billed: 393.45 }; metasoReplies = [];
+  metasoTask = () => json({ task: { id: "424", status: "succeeded", content: { url: "https://cdn.metaso.cn/x.mp4?sign=1" } } });
   resetMuapiKeyCache();
+  fakeFetch.mockClear();
   vi.stubEnv("SINGLE_TAKE_ENABLED", "true");
   vi.stubEnv("SINGLE_TAKE_MAX_CENTS", "");
   vi.stubEnv("MUAPI_API_KEY", "key");
+  vi.stubEnv("METASO_API_KEY", "ms-key");
   vi.stubGlobal("fetch", fakeFetch);
   vi.mocked(requireAdmin).mockResolvedValue({ user: ADMIN } as never);
   vi.mocked(createServiceClient).mockImplementation(() => fakeService() as never);
@@ -135,6 +153,7 @@ describe("price", () => {
     ["a voice is on a private address", () => {}, { mode: "references", aspect: "16:9", images: [{ url: "https://cdn.test/f.png", note: "x" }], voices: [{ url: "https://localhost/v.wav", name: "V", seconds: 9 }], voices_agreed: true }, 400],
     ["nobody agreed to the use of a voice", () => {}, { mode: "references", aspect: "16:9", images: [{ url: "https://cdn.test/f.png", note: "x" }], voices: [{ url: "https://cdn.test/v.wav", name: "V", seconds: 9 }] }, 400],
     ["the video to continue is missing", () => {}, { mode: "extend" }, 400],
+    ["Metaso is asked to continue a video", () => {}, { provider: "metaso", mode: "extend", video_url: "https://r2.test/a.mp4", video_seconds: 15 }, 400],
   ])("sends nothing when %s", async (_name, arrange, patch, status) => {
     arrange();
     expect((await start(patch as Row)).status).toBe(status);
@@ -153,10 +172,12 @@ describe("sending", () => {
   });
   it("sends references and voices, at the price of that very request", async () => {
     const refs = {
-      mode: "references", aspect: "9:16", images: [{ url: "https://cdn.test/f.png", note: "his face" }], videos: [{ url: "https://cdn.test/m.mp4", note: "the movement" }],
+      mode: "references", aspect: "9:16", images: [{ url: "https://cdn.test/f.png", note: "his face" }], videos: [{ url: "https://cdn.test/m.mp4", note: "the movement", seconds: 4.46 }],
       voices: [{ url: "https://cdn.test/v.wav", name: "Vincent", seconds: 9 }], voices_agreed: true,
     };
-    expect((await start(refs)).status).toBe(202);
+    expect((await start(refs)).status).toBe(409); // the 5 s of the video sent are billed too
+    quoted = [];
+    expect((await start({ ...refs, confirm_cents: 100 })).status).toBe(202);
     expect(submits[0]).toMatchObject({
       model: "happywan-reference-to-video", images_list: ["https://cdn.test/f.png"], videos_list: ["https://cdn.test/m.mp4"], audios_list: ["https://cdn.test/v.wav"],
       aspect_ratio: "9:16", duration: 15, resolution: "480p", audio: true,
@@ -165,7 +186,7 @@ describe("sending", () => {
     expect(quoted).toEqual(submits);
   });
   it("continues an existing video", async () => {
-    expect((await start({ mode: "extend", video_url: "https://r2.test/a.mp4" })).status).toBe(202);
+    expect((await start({ mode: "extend", video_url: "https://r2.test/a.mp4", video_seconds: 15, confirm_cents: 150 })).status).toBe(202);
     expect(submits[0]).toEqual({ model: "happywan-extend", prompt: expect.stringContaining("The next 15 seconds"), video_url: "https://r2.test/a.mp4", duration: 15, resolution: "480p", audio: true });
     expect(quoted).toEqual(submits);
   });
@@ -211,7 +232,7 @@ describe("sending", () => {
     expect(rows[0].status).toBe("submitting");
     updateError = null;
     expect((await poll()).body.take.status).toBe("submitting");
-    old("updated_at", 3);
+    old("updated_at", 4);
     expect((await poll()).body.take.status).toBe("uncertain");
     expect(submits).toHaveLength(1);
   });
@@ -252,4 +273,80 @@ describe("following", () => {
     expect((await poll()).body.take.status).toBe("ready");
   });
   it("only closes a doubtful take", async () => expect((await post({ action: "close", id: ID })).status).toBe(409));
+});
+
+describe("balance", () => {
+  it("says when the account cannot pay, at either provider", async () => {
+    balance = 0.5; credits.left = 41.85;
+    expect((await post({ action: "quote", ...form })).body.warnings[0]).toContain("Only $0.50 left at MuAPI for $0.75");
+    expect((await post({ action: "quote", ...form, provider: "metaso" })).body.warnings[0]).toContain("Only 41.85 credits left at Metaso for 393.45");
+  });
+  it("still gives the price when the balance cannot be read", async () => {
+    balance = Number.NaN; credits.left = Number.NaN;
+    expect((await post({ action: "quote", ...form })).body).toMatchObject({ cents: 75, warnings: [] });
+    vi.stubEnv("METASO_API_KEY", "");
+    expect((await post({ action: "quote", ...form, provider: "metaso" })).body).toMatchObject({ credits: 393.45, cents: 41, warnings: [] });
+    expect((await (await GET({} as never)).json()).provider_warnings).toMatchObject({ muapi: null, metaso: expect.stringContaining("METASO_API_KEY") });
+  });
+});
+
+describe("Metaso", () => {
+  const go = (patch: Row = {}) => start({ provider: "metaso", confirm_cents: 41, ...patch });
+  it("sends the image as first frame, with the take's id against double billing", async () => {
+    expect((await go()).body.take).toMatchObject({ status: "processing", cents: 41 });
+    expect(submits).toEqual([{
+      key: ID, model: "happywan", resolution: "480p", duration: 15, ratio: "adaptive", model_parameters: { generate_audio: true },
+      content: [{ type: "text", text: expect.stringContaining("One single continuous") }, { type: "image_url", image_url: { url: form.image_url }, role: "first_frame" }],
+    }]);
+    expect(rows[0]).toMatchObject({ request_id: "424", status_url: `${METASO}/query/video_generation/424` });
+    expect(fakeFetch.mock.calls.some(([url]) => url.startsWith(API) && !url.endsWith("/key/info"))).toBe(false);
+  });
+  it("sends images, videos and voices, and prices the videos", async () => {
+    await go({
+      mode: "references", aspect: "9:16", images: [{ url: "https://cdn.test/f.png", note: "his face" }], videos: [{ url: "https://cdn.test/m.mp4", note: "the movement", seconds: 45.06 }],
+      voices: [{ url: "https://cdn.test/v.wav", name: "Vincent", seconds: 9 }], voices_agreed: true,
+    });
+    expect(quoted[0]).toMatchObject({ model: "happywan", outputVideoSeconds: 15, inputVideoSeconds: 45, inputImageCount: 1 });
+    expect(submits[0]).toMatchObject({ ratio: "9:16" });
+    expect((submits[0].content as Row[]).slice(1)).toEqual([
+      { type: "image_url", image_url: { url: "https://cdn.test/f.png" }, role: "reference_image" },
+      { type: "video_url", video_url: { url: "https://cdn.test/m.mp4" }, role: "reference_video" },
+      { type: "audio_url", audio_url: { url: "https://cdn.test/v.wav" }, role: "reference_audio" },
+    ]);
+  });
+  it("keeps the video and what was really debited, or the video alone", async () => {
+    credits.billed = 500;
+    await go();
+    expect((await poll()).body.take).toMatchObject({ status: "ready", cents: 41, billed_cents: 52, video_url: `https://r2.test/single-take/${ID}.mp4` });
+    rows[0].status = "processing"; credits.billed = null;
+    expect((await poll()).body.take).toMatchObject({ status: "ready", billed_cents: null });
+  });
+  it("waits, and reports a failure", async () => {
+    await go();
+    for (const hiccup of [() => json({ task: { status: "queued" } }), () => json({}, 404), () => json({}, 503), () => json({})]) {
+      metasoTask = hiccup;
+      expect((await poll()).body.take.status).toBe("processing");
+    }
+    metasoTask = () => json({ task: { status: "failed", error: { message: "audit" } } });
+    expect((await poll()).body.take).toMatchObject({ status: "failed", error: "Metaso failed: audit" });
+  });
+  it("marks a clear refusal as not made", async () => {
+    metasoReplies = [() => json({ error: { message: "insufficient balance (1008)" } }, 402)];
+    expect((await go()).body.take).toMatchObject({ status: "failed", error: expect.stringContaining("1008") });
+    expect(submits).toHaveLength(1);
+  });
+  it.each([
+    ["no answer", () => Promise.reject(new Error("timeout"))],
+    ["a server error", () => json({}, 500)],
+  ])("after %s, asks again with the same key", async (_n, reply) => {
+    metasoReplies = [reply];
+    expect((await go()).body.take.status).toBe("processing");
+    expect(submits.map((s) => s.key)).toEqual([ID, ID]);
+  });
+  it("stays doubtful when the second answer is a refusal: the first may have gone through", async () => {
+    metasoReplies = [() => Promise.reject(new Error("timeout")), () => json({}, 429)];
+    expect((await go()).body.take.status).toBe("uncertain");
+    expect((await go({ id: ID2 })).status).toBe(409);
+    expect(submits).toHaveLength(2);
+  });
 });

@@ -23,6 +23,8 @@ Format :
 - Voix et images envoyées sur l'adresse publique R2 (comme le podcast), sans effacement automatique.
 - Le devis MuAPI accepte des durées que le modèle refuse (60 s) : la limite de 45 s est contrôlée chez nous.
 - Migration APPLIQUÉE en prod le 2026-12-19 (MCP `apply_migration`, `qbrpzmuedfugbhoeytdj`) ; vérifié : RLS on, 0 politique, anon/authenticated sans accès.
+- 2026-12-20 : Metaso ajouté (images, vidéos et voix envoyées à des serveurs en Chine, écrit sur la page). `METASO_API_KEY`
+  à ajouter dans Vercel par l'owner. Même plafond et mêmes règles de dépense. Route passée à 120 s.
 - Décision attendue, dans cet ordre : fusionner, mettre `SINGLE_TAKE_ENABLED=true` dans
   Vercel (la `MUAPI_API_KEY` de production existe déjà), puis trois essais payants : 5 s (0,25 $), 15 s avec deux voix
   (0,75 $), prolongation de 15 s (0,75 $).

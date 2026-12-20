@@ -9,7 +9,7 @@ const make = (patch: Record<string, unknown> = {}) => parseTakeInputs({ ...valid
 const refs = {
   mode: "references", aspect: "16:9", voices_agreed: true,
   images: [{ url: "https://cdn.test/face.png", note: 'VINCENT: "face" and suit.' }, { url: "https://cdn.test/room.png", note: "the office" }],
-  videos: [{ url: "https://cdn.test/move.mp4", note: "the camera movement" }],
+  videos: [{ url: "https://cdn.test/move.mp4", note: "the camera movement", seconds: 4.46 }],
   voices: [{ url: "https://cdn.test/v.wav", name: "Vincent", seconds: 10 }, { url: "https://cdn.test/t.wav", name: "Theo", seconds: 8 }],
 };
 const voice = (patch: Record<string, unknown>) => ({ ...refs, voices: [{ ...refs.voices[0], ...patch }] });
@@ -22,12 +22,30 @@ describe("parseTakeInputs", () => {
     [{ ...refs, images: [], videos: [] }], [{ ...refs, images: "x" }], [{ ...refs, images: [null] }], [{ ...refs, aspect: "4:3" }],
     [{ ...refs, images: [{ url: "https://cdn.test/a.png", note: " " }] }], [{ ...refs, images: Array(11).fill(refs.images[0]) }],
     [{ ...refs, voices_agreed: false }], [{ ...refs, voices_agreed: "true" }], [voice({ seconds: 1 })], [voice({ seconds: "abc" })], [voice({ seconds: 46 })], [voice({ name: "" })],
+    [{ provider: "fal" }], [{ provider: "constructor" }], [{ provider: "metaso", mode: "extend", video_url: "https://cdn.test/a.mp4", video_seconds: 9 }],
+    [{ ...refs, videos: [{ ...refs.videos[0], seconds: undefined }] }], [{ ...refs, videos: [{ ...refs.videos[0], seconds: 0 }] }],
+    [{ mode: "extend", video_url: "https://cdn.test/a.mp4" }], [{ ...refs, provider: "metaso", videos: [{ ...refs.videos[0], seconds: 46 }] }],
     [{ ...refs, voices: [refs.voices[0], { ...refs.voices[1], name: "VINCENT" }] }],
   ])("refuses %j", (patch) => expect(() => make(patch)).toThrow(TakeInputError));
 });
 
+describe("provider", () => {
+  it("is MuAPI for the takes saved before the choice existed", () => expect(make().provider).toBe("muapi"));
+  it("names the references the way Metaso documents them", () => {
+    const prompt = buildTakePrompt(make({ ...refs, provider: "metaso" }));
+    expect(prompt).toContain("Image1 (图1): VINCENT");
+    expect(prompt).toContain("Video1 (视频1): the camera movement");
+    expect(prompt).toContain("Audio2 (音频2) is the voice of Theo");
+    expect(buildTakePrompt(make(refs))).not.toMatch(/[图视音]/);
+  });
+  it("says that the videos sent are in the price", () => {
+    expect(takeWarnings(make(refs)).join()).toContain("The 5 s of video you send count in the price");
+    expect(takeWarnings(make({ ...refs, videos: [] })).join()).not.toContain("count in the price");
+  });
+});
+
 describe("what each mode keeps", () => {
-  const all = { ...refs, image_url: "https://cdn.test/v.png", video_url: "https://cdn.test/take.mp4" };
+  const all = { ...refs, image_url: "https://cdn.test/v.png", video_url: "https://cdn.test/take.mp4", video_seconds: 45.06 };
   it("sends only the files of the chosen mode", () => {
     expect(takeUrls(make({ ...all, mode: "image" }))).toEqual(["https://cdn.test/v.png"]);
     expect(takeUrls(make({ ...all, mode: "extend" }))).toEqual(["https://cdn.test/take.mp4"]);
@@ -42,7 +60,7 @@ describe("what each mode keeps", () => {
     expect(prompt).not.toContain("input image");
   });
   it("continues a video without speaking of a first image", () => {
-    const prompt = buildTakePrompt(make({ mode: "extend", video_url: "https://cdn.test/take.mp4" }));
+    const prompt = buildTakePrompt(make({ mode: "extend", video_url: "https://cdn.test/take.mp4", video_seconds: 45.06 }));
     expect(prompt).toContain("The next 15 seconds of one single continuous take.");
     expect(prompt).toContain("from the framing of the last frame of the input video");
     expect(prompt).not.toMatch(/input image|START FRAME/);
@@ -83,6 +101,6 @@ describe("advice", () => {
     expect(takeWarnings(make()).join()).toMatch(/almost alike/);
     expect(takeWarnings(make(refs)).join()).not.toMatch(/almost alike|never names/);
     expect(takeWarnings(make(voice({ name: "Julie" }))).join()).toMatch(/never names Julie/);
-    expect(takeWarnings(make({ mode: "extend", video_url: "https://cdn.test/a.mp4" })).join()).toMatch(/Time the script from 0/);
+    expect(takeWarnings(make({ mode: "extend", video_url: "https://cdn.test/a.mp4", video_seconds: 9 })).join()).toMatch(/Time the script from 0/);
   });
 });
