@@ -62,6 +62,8 @@ let metasoTask: () => Response;
 let isTest: boolean;
 let submitReply: () => Response | Promise<Response>;
 let result: () => Response;
+let director: () => Response;
+let asked: Row[];
 const METASO = "https://metaso.cn/api/minimax/v2";
 const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
   if (url === `${METASO}/credits/estimate`) { quoted.push(JSON.parse(String(init?.body))); return json({ errCode: 0, data: { totalCreditCost: credits.price } }); }
@@ -78,6 +80,7 @@ const fakeFetch = vi.fn(async (url: string, init?: RequestInit) => {
   if (model && url.endsWith("/estimate-cost")) { quoted.push({ model, ...JSON.parse(String(init?.body)) }); return json({ cost }); }
   if (model) { submits.push({ model, ...JSON.parse(String(init?.body)) }); return submitReply(); }
   if (url === `${API}/predictions/req-1/result`) return result();
+  if (url === "https://gw.test/v1/chat/completions") { asked.push(JSON.parse(String(init?.body))); return director(); }
   throw new Error(`Unexpected call: ${url}`);
 });
 
@@ -97,6 +100,8 @@ beforeEach(() => {
   rows = []; submits = []; quoted = []; cost = 0.75; balance = 50; isTest = false; updateError = null;
   submitReply = () => json({ request_id: "req-1", status: "processing" });
   result = () => json({ status: "completed", outputs: ["https://cdn.muapi.ai/x.mp4"] });
+  asked = [];
+  director = () => json({ model: "m", usage: { total_tokens: 4321 }, choices: [{ message: { content: JSON.stringify({ questions: [], script: '0-15s: VINCENT says: "Bonsoir."', changes: [{ what: "a", why: "b" }] }) } }] });
   credits = { price: 393.45, left: 5000, billed: 393.45 }; metasoReplies = [];
   metasoTask = () => json({ task: { id: "424", status: "succeeded", content: { url: "https://cdn.metaso.cn/x.mp4?sign=1" } } });
   resetMuapiKeyCache();
@@ -348,5 +353,44 @@ describe("Metaso", () => {
     expect((await go()).body.take.status).toBe("uncertain");
     expect((await go({ id: ID2 })).status).toBe(409);
     expect(submits).toHaveLength(2);
+  });
+});
+
+describe("director", () => {
+  const ask = (patch: Row = {}) => post({ action: "direct", take: { ...form, voices: [{ url: "https://cdn.test/v.wav", name: "VINCENT", seconds: 9 }] }, wishes: "plus calme", answers: [], ...patch });
+  beforeEach(() => {
+    vi.stubEnv("SINGLE_TAKE_DIRECTOR_ENABLED", "true");
+    vi.stubEnv("RESEARCH_LLM_GATEWAY_URL", "https://gw.test/");
+    vi.stubEnv("RESEARCH_LLM_SERVICE_TOKEN", "t");
+    vi.stubEnv("RESEARCH_LLM_MODEL", "");
+    vi.stubEnv("SINGLE_TAKE_DIRECTOR_MODEL", "director-model");
+  });
+  it("is off unless its own switch is exactly true, and says so to the page", async () => {
+    vi.stubEnv("SINGLE_TAKE_DIRECTOR_ENABLED", "1");
+    expect((await ask()).status).toBe(404);
+    expect((await (await GET({} as never)).json()).director).toBe(false);
+    expect(asked).toHaveLength(0);
+  });
+  it("sends only text to the chosen model, and never starts a take", async () => {
+    const { status, body } = await ask();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ script: '0-15s: VINCENT says: "Bonsoir."', changes: [{ what: "a", why: "b" }], model: "m", tokens: 4321 });
+    expect(asked[0]).toMatchObject({ model: "director-model" });
+    expect(JSON.stringify(asked[0])).not.toContain("https://");
+    expect(submits).toHaveLength(0);
+    expect(rows).toHaveLength(0);
+  });
+  it.each([
+    ["an unreadable answer", () => json({ choices: [{ message: { content: "sorry" } }] }), 502],
+    ["a busy gateway", () => json({}, 429), 502],
+  ])("explains %s", async (_n, reply, status) => {
+    director = reply;
+    const res = await ask();
+    expect(res.status).toBe(status);
+    expect(res.body.error).toMatch(/Ask again|busy/);
+  });
+  it("asks for a script or a wish first", async () => {
+    expect((await ask({ take: { ...form, script: "" }, wishes: " " })).status).toBe(400);
+    expect(asked).toHaveLength(0);
   });
 });

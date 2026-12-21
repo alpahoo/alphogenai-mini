@@ -5,6 +5,7 @@ import { downloadAndUploadToR2 } from "@/lib/r2";
 import { HappyWanSubmitError, isPublicHttps, type SingleTakeInput } from "@/lib/happywan-types";
 import { muapiBalance, muapiKeyIsTest, pollMuapi, quoteMuapiSingleTake, submitMuapiSingleTake } from "@/lib/happywan-muapi";
 import { isMetasoTask, metasoBalance, pollMetaso, quoteMetasoSingleTake, submitMetasoSingleTake } from "@/lib/happywan-metaso";
+import { DirectorError, askDirector, directorEnabled, parseDirectorRequest } from "@/lib/single-take-director-llm";
 import { TakeInputError, buildTakePrompt, parseTakeInputs, sentVideoSeconds, takeUrls, takeWarnings, type TakeInputs, type TakeProvider } from "@/lib/single-take";
 
 /**
@@ -16,6 +17,8 @@ import { TakeInputError, buildTakePrompt, parseTakeInputs, sentVideoSeconds, tak
  *   POST { action: "start" }  pays for ONE take, only at the price just shown
  *   POST { action: "poll" }   free: asks where one take stands, copies the finished video
  *   POST { action: "close" }  free: puts a doubtful take aside once checked with the provider
+ *   POST { action: "direct" } the director (language model) rewrites the script: advice only,
+ *                             off unless SINGLE_TAKE_DIRECTOR_ENABLED=true; it never starts a take
  *
  * Spending rules:
  *  - the price is asked again at the start: if it moved, nothing is sent;
@@ -70,6 +73,7 @@ export async function GET(request: NextRequest) {
     if (error) throw error;
     return NextResponse.json({
       enabled: true,
+      director: directorEnabled(),
       provider_warnings: { muapi: await muapiKeyWarning(), metaso: process.env.METASO_API_KEY ? null : "METASO_API_KEY is missing in Vercel: you can see Metaso's price, but nothing can be sent." } satisfies Record<TakeProvider, string | null>,
       takes: ((data ?? []) as TakeRow[]).map(publicTake),
     });
@@ -83,6 +87,10 @@ export async function POST(request: NextRequest) {
   try {
     const body = (await request.json().catch(() => ({})) ?? {}) as Record<string, unknown>;
     if (body.action === "quote") return NextResponse.json(await quote(readInputs(body)));
+    if (body.action === "direct") {
+      if (!directorEnabled()) throw new HttpError(404, "The director is switched off (SINGLE_TAKE_DIRECTOR_ENABLED).");
+      return NextResponse.json(await askDirector(parseDirectorRequest(body)));
+    }
     const service = createServiceClient();
     if (body.action === "start") return NextResponse.json({ take: await start(service, body, auth.user.id) }, { status: 202 });
     if (body.action === "poll") return NextResponse.json({ take: await poll(service, body.id, auth.user.id) });
@@ -93,6 +101,7 @@ export async function POST(request: NextRequest) {
 
 function failure(e: unknown) {
   if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+  if (e instanceof DirectorError) return NextResponse.json({ error: e.message }, { status: e.status });
   if (e instanceof TakeInputError) return NextResponse.json({ error: e.message }, { status: 400 });
   console.error("[single-take]", e);
   return NextResponse.json({ error: "Internal server error" }, { status: 500 });

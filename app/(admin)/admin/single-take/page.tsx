@@ -7,6 +7,7 @@ import {
   VOICE_MIN_SECONDS, sentVideoSeconds, type TakeInputs, type TakeMode, type TakeProvider, type TakeReference,
 } from "@/lib/single-take";
 import { VOICE_SAMPLE_SECONDS, voiceSampleFrom } from "@/lib/voice-sample";
+import { DirectorNotes, DirectorPanel, TakeReview } from "./director";
 
 const API = "/api/admin/single-take";
 const POLL_MS = 15_000;
@@ -129,6 +130,7 @@ function References<T extends TakeReference>({ title, hint, items, blank, max, a
 
 export default function SingleTakePage() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [director, setDirector] = useState(false);
   const [warnings, setWarnings] = useState<Partial<Record<TakeProvider, string | null>>>({});
   const [takes, setTakes] = useState<Take[]>([]);
   const [form, setForm] = useState<TakeInputs>(EMPTY);
@@ -150,8 +152,9 @@ export default function SingleTakePage() {
   }, []);
 
   const loadList = useCallback(async () => {
-    const list = await call<{ enabled: boolean; provider_warnings?: Partial<Record<TakeProvider, string | null>>; takes: Take[] }>();
+    const list = await call<{ enabled: boolean; director?: boolean; provider_warnings?: Partial<Record<TakeProvider, string | null>>; takes: Take[] }>();
     setEnabled(list.enabled);
+    setDirector(!!list.director);
     setWarnings(list.provider_warnings ?? {});
     setTakes(list.takes);
   }, []);
@@ -296,6 +299,8 @@ export default function SingleTakePage() {
             placeholder="THEO, his 19-year-old son, a light, higher, hesitant voice" /></label>
         <label className="grid gap-1 text-sm"><span className="font-medium">Script: one line per moment, spoken words in quotation marks</span>
           <textarea className={`${input} font-mono`} rows={14} maxLength={MAX_SCRIPT} value={form.script} onChange={(e) => edit({ script: e.target.value })} placeholder={SCRIPT_EXAMPLE} /></label>
+        <DirectorNotes form={form} onFix={edit} />
+        {director && <DirectorPanel form={form} busy={busy} ask={(body) => call(body)} onUse={(script) => edit({ script })} />}
         <div className={`grid gap-4 sm:grid-cols-2 ${form.mode === "references" ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
           <label className="grid gap-1 text-sm"><span className="font-medium">Camera</span>
             <select className={input} value={form.camera} onChange={(e) => edit({ camera: e.target.value as TakeInputs["camera"] })}>
@@ -325,8 +330,7 @@ export default function SingleTakePage() {
           <div className="grid gap-3 border-t border-border pt-4 text-sm">
             <p className="font-medium">{form.mode === "extend" ? "+" : ""}{form.seconds} s in {form.resolution} at {TAKE_PROVIDERS[form.provider]}: {quoteIsMaximum(quote) ? "up to " : ""}{usd(quote.cents)}{quote.credits !== undefined && ` (${quote.credits} credits)`}</p>
             {quote.warnings.map((w) => <p key={w} className={`${alertBox} border-amber-500/40 bg-amber-500/10`}>{w}</p>)}
-            <details><summary className="cursor-pointer text-muted-foreground">Prompt sent</summary>
-              <p className="mt-2 whitespace-pre-wrap text-xs text-muted-foreground">{quote.prompt}</p></details>
+            <TakeReview inputs={quote.inputs} prompt={quote.prompt} />
             {!quote.within_cap ? <p>Above the {usd(quote.max_cents)} cap: choose a shorter take or 480p.</p>
               : openId ? <p>A take is already being made: wait for it to finish.</p>
               : <button className={`${button} w-fit`} disabled={busy || !!warning} onClick={() => void pay()}>Pay {quoteIsMaximum(quote) ? "up to " : ""}{usd(quote.cents)} and make the take</button>}
