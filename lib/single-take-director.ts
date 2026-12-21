@@ -257,9 +257,11 @@ export function directorNotes(i: DirectorInputs): DirectorNote[] {
   }
 
   if (i.mode === "references") {
-    if (i.images.length > 3) notes.push({ id: "images", level: "advice", text: "Three sharp, cinematic images at most worked best: one for the face, framing and light, one or two for an attitude." });
-    i.images.forEach((_, n) => {
-      if (n > 0 && !new RegExp(`\\bImage${n + 1}\\b`).test(script)) {
+    // With images from the bible, the review already says how many are sent.
+    if (i.images.length > 3 && !i.images.some((im) => im.name)) notes.push({ id: "images", level: "advice", text: "Three sharp, cinematic images at most worked best: one for the face, framing and light, one or two for an attitude." });
+    i.images.forEach((im, n) => {
+      // An image of the bible is called by its name ("@glass"), not by its number.
+      if (n > 0 && !im.name && !new RegExp(`\\bImage${n + 1}\\b`).test(script)) {
         notes.push({ id: `image-${n}`, level: "advice", text: `Image${n + 1} is never called in the script: write "as in Image${n + 1}" at the moment of that attitude.` });
       }
     });
@@ -297,7 +299,7 @@ const METHOD = `You are a film director preparing ONE continuous take for the Ha
 5. Never write a mouth movement (lips parting, mouth opening, a breath through the mouth) during, or just after, a line of the other person. Write silences as "nobody speaks".
 6. Put each spoken line in quotation marks ONCE. Never quote spoken words anywhere else.
 7. Keep every spoken line word for word, in the same order and with the same speaker, unless the user's wishes or answers ask to change the dialogue.
-8. If reference images show attitudes, call them at their moment: "as in Image2".
+8. If reference images show attitudes, call them at their moment: "as in Image2". Keep every "@name" exactly as written (for example "a @glass in his hand"): it calls the image of that name in the reference bible.
 9. End with a "WHO SPEAKS:" block (one voice at a time, never together; how many times each character speaks and at which moments, without repeating the words) and a "FRAMING:" block (what stays in the frame until the last second).
 10. Write the script in English; only the words in quotation marks are in the spoken language.
 Ask a question only when the answer changes the script (who says a line, the intention of a moment, when a gesture happens): at most 3 questions, each with 2 to 4 short options. Still return your best script. Write questions, options and changes in the language of the user's wishes; if there are none, in French.

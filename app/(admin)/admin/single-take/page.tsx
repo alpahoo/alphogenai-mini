@@ -1,13 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Clapperboard, Loader2, Upload, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BookImage, Clapperboard, Loader2, Upload, X } from "lucide-react";
 import {
   CAMERAS, LANGUAGES, MAX_IMAGES, MAX_NOTE, MAX_OFFSCREEN, MAX_SCENE, MAX_SCRIPT, MAX_VIDEOS, MAX_VOICES, TAKE_ASPECTS, TAKE_PROVIDERS, TAKE_RESOLUTIONS, TAKE_SECONDS,
   VOICE_MIN_SECONDS, sentVideoSeconds, type TakeInputs, type TakeMode, type TakeProvider, type TakeReference,
 } from "@/lib/single-take";
 import { VOICE_SAMPLE_SECONDS, voiceSampleFrom } from "@/lib/voice-sample";
+import {
+  EMPTY_BIBLE, STORAGE_KEY, bibleWarnings, findEntry, linkMention, newEntry, readStoredBibles, sentImages,
+  type Bible, type BibleWarning, type StoredBibles,
+} from "@/lib/single-take-library";
+import { characters } from "@/lib/single-take-director";
 import { DirectorNotes, DirectorPanel, TakeReview } from "./director";
+import { BibleCheck, ReferenceWizard, SkippedShots, entryAnchor, stepOfKind } from "./reference-wizard";
+import { ScriptEditor } from "./script-editor";
 
 const API = "/api/admin/single-take";
 const POLL_MS = 15_000;
@@ -128,6 +135,42 @@ function References<T extends TakeReference>({ title, hint, items, blank, max, a
   );
 }
 
+function Voices({ form, edit, act, busy }: {
+  form: TakeInputs; busy: boolean;
+  edit: (patch: Partial<TakeInputs> | ((now: TakeInputs) => Partial<TakeInputs>)) => void;
+  act: (work: () => Promise<void>) => Promise<void>;
+}) {
+  return (
+    <div className="grid gap-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">Voices (optional)</span>
+        {form.voices.length < MAX_VOICES && <FileButton text="Add a voice" label="Add a voice recording" accept="audio/*,video/mp4,video/quicktime" disabled={busy} onFile={(f) => act(async () => {
+          const sample = await voiceSampleFrom(f);
+          if (sample.seconds < VOICE_MIN_SECONDS) throw new Error(`The recording must last ${VOICE_MIN_SECONDS} seconds or more.`);
+          const url = await send(sample.file);
+          edit((now) => ({ voices: [...now.voices, { url, name: "", seconds: sample.seconds }], voices_agreed: false }));
+        })} />}
+      </div>
+      <p className="text-xs text-muted-foreground">One person speaking alone, without music, for 5 to {VOICE_SAMPLE_SECONDS} seconds. The model imitates this voice: it does not play the recording itself.</p>
+      {form.voices.map((v, n) => (
+        <div key={v.url} className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2">
+          <input className={`${input} flex-1 basis-40`} maxLength={40} aria-label={`Voice ${n + 1}: character`} placeholder="Character, as in the script: THEO" value={v.name}
+            onChange={(e) => edit({ voices: form.voices.map((x, k) => (k === n ? { ...x, name: e.target.value } : x)) })} />
+          <audio src={v.url} controls preload="none" className="h-9 max-w-full" />
+          <span className="text-xs text-muted-foreground">{v.seconds} s</span>
+          <button type="button" className={quiet} aria-label={`Remove voice ${n + 1}`} onClick={() => edit({ voices: form.voices.filter((_, k) => k !== n) })}><X className="h-4 w-4" /></button>
+        </div>))}
+      {form.voices.length > 0 && (
+        <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={form.voices_agreed} onChange={(e) => edit({ voices_agreed: e.target.checked })} />
+          <span>Each voice is mine, or its owner agreed to this use.</span></label>)}
+    </div>
+  );
+}
+
+/** Where the bible of each project is kept: this browser only. */
+function loadBibles(): StoredBibles {
+  try { return readStoredBibles(window.localStorage.getItem(STORAGE_KEY)); } catch { return { current: "", projects: {} }; }
+}
+
 export default function SingleTakePage() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [director, setDirector] = useState(false);
@@ -141,6 +184,12 @@ export default function SingleTakePage() {
   const lock = useRef(false);
   // A price that comes back after an edit is for another take: it is dropped.
   const edits = useRef(0);
+  const [stage, setStage] = useState<"bible" | "review">("bible");
+  const [bibleStep, setBibleStep] = useState(0);
+  const [stored, setStored] = useState<StoredBibles | null>(null);
+  const [newProject, setNewProject] = useState("");
+  useEffect(() => { setStored(loadBibles()); }, []);
+  const bible: Bible = (stored && stored.projects[stored.current]) || EMPTY_BIBLE;
 
   const act = useCallback(async (work: () => Promise<void>) => {
     if (lock.current) return;
@@ -184,6 +233,43 @@ export default function SingleTakePage() {
     setQuote(null); // the price on screen must match what will be sent
   };
 
+  const saveBibles = (next: StoredBibles) => {
+    setStored(next);
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { setError("This browser could not keep the bible (storage full or blocked)."); }
+  };
+  /** The bible changes the images sent: like any edit, it drops the price on screen. */
+  const changeBible = (next: Bible) => {
+    const project = stored?.current || "My project";
+    saveBibles({ current: project, projects: { ...stored?.projects, [project]: { ...next, project } } });
+    edits.current++;
+    setQuote(null);
+  };
+  const skipShot = (shotId: string, skip: boolean) => changeBible({
+    ...bible, entries: bible.entries.map((e) => ({ ...e, shots: e.shots.map((s) => (s.id === shotId ? { ...s, ...(skip ? { skip: true } : { skip: undefined }) } : s)) })),
+  });
+  const fixReference = (w: BibleWarning) => {
+    if (w.fix.action === "link") { edit((now) => ({ script: linkMention(now.script, w.fix.name) })); return; }
+    if (!findEntry(bible, w.fix.name)) changeBible({ ...bible, entries: [...bible.entries, newEntry(w.fix.kind, w.fix.name)] });
+    const existing = findEntry(bible, w.fix.name);
+    setBibleStep(stepOfKind(existing?.kind ?? w.fix.kind));
+    setStage("bible");
+    // Once the slide is in, bring the entry to fill into view.
+    setTimeout(() => document.getElementById(entryAnchor(w.fix.name))?.scrollIntoView({ behavior: "smooth", block: "start" }), 500);
+  };
+  const upload = async (file: File): Promise<string | null> => {
+    let url: string | null = null;
+    await act(async () => { url = await send(file); });
+    return url;
+  };
+
+  // What the take sends: the images of the bible that the scene and the script call, then the other images.
+  const calls = `${form.scene}\n${form.offscreen}\n${form.script}`;
+  const bibleImages = useMemo(() => sentImages(bible, calls), [bible, calls]);
+  const take: TakeInputs = useMemo(() => (form.mode === "references"
+    ? { ...form, images: [...bibleImages.map(({ url, note, name }) => ({ url, note, name })), ...form.images] }
+    : form), [form, bibleImages]);
+  const referenceWarnings = useMemo(() => bibleWarnings(bible, form.script, characters(form)), [bible, form]);
+
   const pay = () => quote && act(async () => {
     // Refresh even on error: a doubtful send must show up in the list.
     try {
@@ -202,7 +288,7 @@ export default function SingleTakePage() {
   const source = {
     image: !!form.image_url.trim(),
     extend: !!form.video_url.trim(),
-    references: form.images.length + form.videos.length > 0 && filled(form.images) && filled(form.videos)
+    references: take.images.length + form.videos.length > 0 && take.images.length <= MAX_IMAGES && filled(take.images) && filled(form.videos)
       && form.voices.every((v) => v.name.trim()) && (form.voices.length === 0 || form.voices_agreed),
   }[form.mode];
   const warning = warnings[form.provider];
@@ -216,10 +302,42 @@ export default function SingleTakePage() {
         </p>
       </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="Stages" className="flex gap-2">
+          {([["bible", "1. Reference bible"], ["review", "2. Script, review and price"]] as const).map(([key, title]) => (
+            <button key={key} type="button" aria-current={stage === key ? "page" : undefined} onClick={() => { setStage(key); window.scrollTo({ top: 0 }); }}
+              className={`rounded-md border px-3 py-1.5 text-sm ${stage === key ? "border-primary bg-primary/10 font-medium" : "border-border text-muted-foreground"}`}>{title}</button>))}
+        </nav>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <BookImage className="h-4 w-4" aria-hidden="true" />
+          <label className="flex items-center gap-2"><span>Project</span>
+            <select className={`${input} w-44`} value={stored?.current ?? ""} onChange={(e) => { if (stored) { saveBibles({ ...stored, current: e.target.value }); edits.current++; setQuote(null); } }}>
+              {stored && !stored.current && <option value="">My project</option>}
+              {Object.keys(stored?.projects ?? {}).map((p) => <option key={p} value={p}>{p}</option>)}
+            </select></label>
+          <form className="flex items-center gap-1" onSubmit={(e) => {
+            e.preventDefault();
+            const name = newProject.trim().slice(0, 80);
+            if (!name || !stored) return;
+            saveBibles({ current: name, projects: { [name]: { project: name, entries: [] }, ...stored.projects } });
+            setNewProject(""); setBibleStep(0); setStage("bible"); edits.current++; setQuote(null);
+          }}>
+            <input className={`${input} w-40`} placeholder="New project" aria-label="Name of a new project" value={newProject} onChange={(e) => setNewProject(e.target.value)} maxLength={80} />
+            <button type="submit" className={quiet} disabled={!newProject.trim()}>Create</button>
+          </form>
+        </div>
+      </div>
+      <p className="-mt-3 text-xs text-muted-foreground">The bible is kept in this browser only, one per project.</p>
+
       {warning && <p role="alert" className={`${alertBox} border-amber-500/40 bg-amber-500/10`}>{warning}</p>}
       {error && <p role="alert" className={`${alertBox} border-red-500/40 bg-red-500/10`}>{error}</p>}
 
-      <section className="grid gap-4 rounded-lg border border-border bg-card p-5">
+      {stage === "bible" && (
+        <ReferenceWizard bible={bible} onChange={changeBible} step={bibleStep} onStep={setBibleStep} busy={busy} upload={upload}
+          voiceCount={form.voices.length} voices={<Voices form={form} edit={edit} act={act} busy={busy} />}
+          onDone={() => { setStage("review"); window.scrollTo({ top: 0, behavior: "smooth" }); }} />)}
+
+      <section className={`grid gap-4 rounded-lg border border-border bg-card p-5 ${stage === "bible" ? "hidden" : ""}`}>
         <fieldset className="grid gap-2 text-sm"><legend className="mb-2 font-medium">Start from</legend>
           <div className="grid gap-2 sm:grid-cols-3">
             {MODES.map(([mode, title, help]) => (
@@ -262,33 +380,12 @@ export default function SingleTakePage() {
         )}
 
         {form.mode === "references" && (<>
-          <References title="Reference images" hint="VINCENT: his face, hair and navy suit" items={form.images} blank={{ url: "", note: "" }} max={MAX_IMAGES} accept={IMAGE_TYPES} disabled={busy}
+          <References title="Other images, not in the bible (optional)" hint="VINCENT: his face, hair and navy suit" items={form.images} blank={{ url: "", note: "" }} max={MAX_IMAGES} accept={IMAGE_TYPES} disabled={busy}
             onChange={(images) => edit({ images })} onFile={(f) => act(async () => { const url = await send(f); edit((now) => ({ images: [...now.images, { url, note: "" }] })); })} />
           <References title="Reference videos (optional)" hint="the slow camera movement" items={form.videos} blank={{ url: "", note: "", seconds: 0 }} max={MAX_VIDEOS} accept={VIDEO_TYPES} disabled={busy}
             onChange={(videos) => edit({ videos })} onFile={(f) => act(async () => { const url = await send(f); edit((now) => ({ videos: [...now.videos, { url, note: "", seconds: 0 }] })); })} />
 
-          <div className="grid gap-2 text-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">Voices (optional)</span>
-              {form.voices.length < MAX_VOICES && <FileButton text="Add a voice" label="Add a voice recording" accept="audio/*,video/mp4,video/quicktime" disabled={busy} onFile={(f) => act(async () => {
-                const sample = await voiceSampleFrom(f);
-                if (sample.seconds < VOICE_MIN_SECONDS) throw new Error(`The recording must last ${VOICE_MIN_SECONDS} seconds or more.`);
-                const url = await send(sample.file);
-                edit((now) => ({ voices: [...now.voices, { url, name: "", seconds: sample.seconds }], voices_agreed: false }));
-              })} />}
-            </div>
-            <p className="text-xs text-muted-foreground">One person speaking alone, without music, for 5 to {VOICE_SAMPLE_SECONDS} seconds. The model imitates this voice: it does not play the recording itself.</p>
-            {form.voices.map((v, n) => (
-              <div key={v.url} className="flex flex-wrap items-center gap-2 rounded-md border border-border p-2">
-                <input className={`${input} flex-1 basis-40`} maxLength={40} aria-label={`Voice ${n + 1}: character`} placeholder="Character, as in the script: THEO" value={v.name}
-                  onChange={(e) => edit({ voices: form.voices.map((x, k) => (k === n ? { ...x, name: e.target.value } : x)) })} />
-                <audio src={v.url} controls preload="none" className="h-9 max-w-full" />
-                <span className="text-xs text-muted-foreground">{v.seconds} s</span>
-                <button type="button" className={quiet} aria-label={`Remove voice ${n + 1}`} onClick={() => edit({ voices: form.voices.filter((_, k) => k !== n) })}><X className="h-4 w-4" /></button>
-              </div>))}
-            {form.voices.length > 0 && (
-              <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={form.voices_agreed} onChange={(e) => edit({ voices_agreed: e.target.checked })} />
-                <span>Each voice is mine, or its owner agreed to this use.</span></label>)}
-          </div>
+          <Voices form={form} edit={edit} act={act} busy={busy} />
         </>)}
 
         <label className="grid gap-1 text-sm"><span className="font-medium">Who and where, in English</span>
@@ -297,10 +394,15 @@ export default function SingleTakePage() {
         <label className="grid gap-1 text-sm"><span className="font-medium">Person off camera (optional)</span>
           <textarea className={input} rows={3} maxLength={MAX_OFFSCREEN} value={form.offscreen} onChange={(e) => edit({ offscreen: e.target.value })}
             placeholder="THEO, his 19-year-old son, a light, higher, hesitant voice" /></label>
-        <label className="grid gap-1 text-sm"><span className="font-medium">Script: one line per moment, spoken words in quotation marks</span>
-          <textarea className={`${input} font-mono`} rows={14} maxLength={MAX_SCRIPT} value={form.script} onChange={(e) => edit({ script: e.target.value })} placeholder={SCRIPT_EXAMPLE} /></label>
-        <DirectorNotes form={form} onFix={edit} />
-        {director && <DirectorPanel form={form} busy={busy} ask={(body) => call(body)} onUse={(script) => edit({ script })} />}
+        <div className="grid gap-1 text-sm"><span className="font-medium">Script: one line per moment, spoken words in quotation marks. Type @ to call a reference of the bible.</span>
+          <ScriptEditor label="Script" value={form.script} entries={bible.entries} placeholder={SCRIPT_EXAMPLE}
+            onChange={(script) => edit({ script: script.slice(0, MAX_SCRIPT) })} />
+          <span className={`text-xs ${form.script.length > MAX_SCRIPT * 0.95 ? "text-amber-400" : "text-muted-foreground"}`}>{form.script.length} / {MAX_SCRIPT}</span></div>
+        <BibleCheck warnings={referenceWarnings} images={bibleImages} otherImages={form.mode === "references" ? form.images.length : 0} max={MAX_IMAGES}
+          active={form.mode === "references"} onFix={fixReference} onSkip={skipShot} />
+        <SkippedShots bible={bible} onSkip={skipShot} />
+        <DirectorNotes form={take} onFix={edit} />
+        {director && <DirectorPanel form={take} busy={busy} ask={(body) => call(body)} onUse={(script) => edit({ script })} />}
         <div className={`grid gap-4 sm:grid-cols-2 ${form.mode === "references" ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
           <label className="grid gap-1 text-sm"><span className="font-medium">Camera</span>
             <select className={input} value={form.camera} onChange={(e) => edit({ camera: e.target.value as TakeInputs["camera"] })}>
@@ -321,7 +423,7 @@ export default function SingleTakePage() {
         <button className={`${button} w-fit`} disabled={busy || !complete} onClick={() => act(async () => {
           setQuote(null);
           const version = edits.current;
-          const inputs = await withVideoLengths(form);
+          const inputs = await withVideoLengths(take);
           const price = await call<Omit<Quote, "id" | "inputs">>({ action: "quote", ...inputs });
           if (version === edits.current) setQuote({ ...price, inputs, id: crypto.randomUUID() });
         })}>{busy ? <Loader2 className="h-4 w-4 animate-spin" aria-label="Working" /> : "Get the price (free)"}</button>
@@ -358,9 +460,15 @@ export default function SingleTakePage() {
                   {t.video_url && (
                     <button className={quiet} disabled={busy} onClick={() => {
                       edit({ provider: "muapi", mode: "extend", video_url: t.video_url!, scene: t.inputs.scene, offscreen: t.inputs.offscreen, language: t.inputs.language, resolution: t.resolution as TakeInputs["resolution"], script: "" });
+                      setStage("review");
                       window.scrollTo({ top: 0, behavior: "smooth" });
                     }}>Continue this take</button>)}
-                  <button className={quiet} disabled={busy} onClick={() => { edit({ ...t.inputs, provider: t.inputs.provider ?? "muapi" }); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Use these settings</button>
+                  <button className={quiet} disabled={busy} onClick={() => {
+                    // The images of the bible come back through the script's calls: only the others are copied.
+                    edit({ ...t.inputs, provider: t.inputs.provider ?? "muapi", images: t.inputs.images.filter((im) => !im.name || !findEntry(bible, im.name)) });
+                    setStage("review");
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}>Use these settings</button>
                 </div>
               </div>
               {isOpen(t) && <p className="text-muted-foreground">It takes a few minutes. You can leave this page and come back.</p>}
