@@ -59,7 +59,7 @@ describe("the prompt", () => {
     expect(prompt).toContain("sits in the office (Image3)");
     expect(prompt).toContain("turns the badge (Image5) in his fingers");
     expect(prompt).toContain('"Le @badge, tu l\'as eu où ?"');
-    expect(prompt).toContain("SCENE: VINCENT behind the desk of the office (Image3).");
+    expect(prompt).toContain("SCENE: VINCENT (Image1, Image2) behind the desk of the office (Image3).");
     expect(prompt).toContain("holding the badge (Image5)");
   });
 
@@ -118,6 +118,8 @@ describe("linkMention", () => {
     expect(linkMention('VINCENT: "the glass" and the glass, then the glass.', "glass")).toBe('VINCENT: "the glass" and the @glass, then the glass.');
     expect(linkMention("two glasses", "glass")).toBe("two @glass");
     expect(linkMention("a @glass", "glass")).toBe("a @glass");
+    expect(linkMention("THÉO regarde le café.", "Théo")).toBe("@Théo regarde le café.");
+    expect(linkMention('Il dit : "Théo" puis THÉO se retourne.', "Théo")).toBe('Il dit : "Théo" puis @Théo se retourne.');
   });
 });
 

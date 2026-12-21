@@ -129,6 +129,10 @@ const references = (value: unknown, label: string, max: number): TakeReference[]
 const foldName = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 /** Spoken words are left alone: an "@" inside quotation marks is said, not a reference. */
 const MENTION_OR_QUOTE = /("[^"]*"|«[^»]*»|“[^”]*”)|(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_-]+)/gu;
+const QUOTED_TEXT = /("[^"]*"|«[^»]*»|“[^”]*”)/gu;
+
+const insideQuotedText = (at: number, ranges: { start: number; end: number }[]) =>
+  ranges.some(({ start, end }) => at >= start && at < end);
 
 /**
  * "@glass" becomes "glass (Image3)", the number of the image sent with that name; a character with
@@ -139,11 +143,40 @@ export function resolveMentions(text: string, images: TakeReference[]): string {
   images.forEach((im, n) => {
     if (im.name) numbers.set(foldName(im.name), [...(numbers.get(foldName(im.name)) ?? []), n + 1]);
   });
-  return text.replace(MENTION_OR_QUOTE, (all, quoted: string | undefined, name: string | undefined) => {
-    if (quoted || !name) return all;
+  const quoted = [...text.matchAll(QUOTED_TEXT)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  const replacements: { start: number; end: number; value: string }[] = [];
+  const imageLabel = (name: string) => {
     const sent = numbers.get(foldName(name));
     return sent ? `${name} (${sent.map((n) => `Image${n}`).join(", ")})` : name;
-  });
+  };
+
+  for (const match of text.matchAll(MENTION_OR_QUOTE)) {
+    if (!match[2]) continue;
+    const start = match.index;
+    replacements.push({ start, end: start + match[0].length, value: imageLabel(match[2]) });
+  }
+
+  // The bible also accepts a character's name in capitals without an @, for example VINCENT.
+  // Keep this generic: the current project names are not special cases.
+  for (const name of new Set(images.map((im) => im.name).filter(Boolean))) {
+    if (!name) continue;
+    const expression = new RegExp(`(?<![\\p{L}\\p{N}_@-])${name.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&").toUpperCase()}(?![\\p{L}\\p{N}_-])`, "gu");
+    for (const match of text.matchAll(expression)) {
+      const start = match.index;
+      if (insideQuotedText(start, quoted)) continue;
+      replacements.push({ start, end: start + match[0].length, value: imageLabel(match[0]) });
+    }
+  }
+
+  replacements.sort((a, b) => a.start - b.start || b.end - a.end);
+  let out = "";
+  let at = 0;
+  for (const replacement of replacements) {
+    if (replacement.start < at) continue;
+    out += text.slice(at, replacement.start) + replacement.value;
+    at = replacement.end;
+  }
+  return out + text.slice(at);
 }
 
 /** Without it the price would be wrong, so nothing can be sent. */

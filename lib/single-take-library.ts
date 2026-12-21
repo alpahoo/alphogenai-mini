@@ -279,11 +279,21 @@ export function bibleWarnings(bible: Bible, script: string, names: string[] = []
 
 /** Writes "@name" at the first mention of `name` outside the spoken words. The script is unchanged when there is none. */
 export function linkMention(script: string, name: string): string {
-  const text = fold(unquoted(script));
-  const plural = new RegExp(`(?<![\\p{L}\\p{N}_@-])${escape(fold(name))}(?:e?s)?(?![\\p{L}\\p{N}_-])`, "u").exec(text);
-  if (!plural) return script;
+  const text = unquoted(script);
+  const target = fold(name);
+  const candidate = /(?<![\p{L}\p{N}_@-])[\p{L}\p{N}_-]+(?![\p{L}\p{N}_-])/gu;
+  let match: RegExpExecArray | null;
+  let found: RegExpExecArray | null = null;
+  while ((match = candidate.exec(text))) {
+    const value = fold(match[0]);
+    if (value === target || value === `${target}s` || value === `${target}es`) {
+      found = match;
+      break;
+    }
+  }
+  if (!found) return script;
   const tag = tagName(name);
-  return `${script.slice(0, plural.index)}@${tag}${script.slice(plural.index + plural[0].length)}`;
+  return `${script.slice(0, found.index)}@${tag}${script.slice(found.index + found[0].length)}`;
 }
 
 /* ---------- Building and storing the bible ---------- */
