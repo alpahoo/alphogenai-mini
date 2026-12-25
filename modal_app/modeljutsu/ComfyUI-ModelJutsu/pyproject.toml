@@ -1,0 +1,14 @@
+[project]
+name = "comfyui-modeljutsu"
+description = "Swap people in any video with your own photos, locally. Keeps the lip sync, handles camera cuts, up to 4 characters. Built on MiniMax H3."
+version = "1.0.0"
+license = { file = "LICENSE" }
+dependencies = ["imageio-ffmpeg"]
+
+[project.urls]
+Repository = "https://github.com/ModelChief/ComfyUI-ModelJutsu"
+
+[tool.comfy]
+PublisherId = ""
+DisplayName = "Model Jutsu"
+Icon = ""

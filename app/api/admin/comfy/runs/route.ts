@@ -46,12 +46,14 @@ export async function POST(req:Request) {
     const {data:runId,error}=entry.admission==="h3_pilot"
       ? await db.rpc("admit_comfy_admin_run",{p_user:auth.user.id,p_key:body.idempotency_key,
           p_prompt:resolved.params.prompt,p_params:resolved.params,p_graph:resolved.graph,p_hash:resolved.hash,p_reference:resolved.referencePath})
-      : await db.rpc("admit_comfy_runtime_run",{p_runtime:entry.runtime,p_template:resolved.template,p_user:auth.user.id,p_key:body.idempotency_key,
-          p_prompt:resolved.params.prompt,p_params:resolved.params,p_graph:resolved.graph,p_hash:resolved.hash});
+      : slug === "modeljutsu"
+        ? await db.rpc("admit_comfy_modeljutsu_run",{p_user:auth.user.id,p_key:body.idempotency_key,p_prompt:resolved.params.prompt,p_params:resolved.params,p_graph:resolved.graph,p_hash:resolved.hash})
+        : await db.rpc("admit_comfy_runtime_run",{p_runtime:entry.runtime,p_template:resolved.template,p_user:auth.user.id,p_key:body.idempotency_key,
+            p_prompt:resolved.params.prompt,p_params:resolved.params,p_graph:resolved.graph,p_hash:resolved.hash});
     if(error || !runId)return NextResponse.json({error:"Admission refused: authorization, budget, quota or active job"},{status:409});
     // A durable outbox keeps the run recoverable without admitting another GPU execution.
     let dispatched=true;
-    try {await dispatchRun(runId);}catch{dispatched=false;}
+    try {await dispatchRun(runId, entry.runtime);}catch{dispatched=false;}
     return NextResponse.json({run_id:runId,dispatched},{status:202,headers:privateHeaders});
   }catch(error){return NextResponse.json({error:error instanceof InputError?error.message:"Invalid request"},{status:400});}
 }
