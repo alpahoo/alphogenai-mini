@@ -14,7 +14,7 @@ create table storage.objects(id uuid default gen_random_uuid(),bucket_id text); 
 grant usage on schema public,storage to anon,authenticated; grant select,insert,update,delete on storage.objects to anon,authenticated;`);
 await db.exec("insert into storage.buckets values('references','references',false,10485760,array['image/png'])");
 for (const m of ["20261108_comfy_admin_h3.sql","20261109_comfy_moss_image.sql","20261110_comfy_modeljutsu.sql",
-  "20261111_modeljutsu_private_input_bucket.sql","20261226_comfy_error_codes.sql","20261227_comfy_finish_outputs_per_runtime.sql","20261228_modeljutsu_admin_controls.sql"])
+  "20261111_modeljutsu_private_input_bucket.sql","20261226_comfy_error_codes.sql","20261227_comfy_finish_outputs_per_runtime.sql","20261228_modeljutsu_admin_controls.sql","20261229_studio_access_settings.sql"])
   await db.exec(readFileSync(new URL(`../supabase/migrations/${m}`,import.meta.url),"utf8"));
 
 const owner="11111111-1111-4111-8111-111111111111",other="22222222-2222-4222-8222-222222222222";
@@ -58,7 +58,7 @@ await db.query("insert into comfy_assets(run_id,owner_id,role,storage_key,mime) 
 assert.equal(await finishOk(id),true);
 assert.equal((await db.query("select status from jobs")).rows[0].status,"done");
 
-// Budget exhausted after the second run's reserve.
+// No run left after the second one.
 const id2=await moss("cccccccc-cccc-4ccc-8ccc-cccccccccccc");
 await assert.rejects(moss("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"),/RUNTIME_NOT_AUTHORIZED/); // no run left: the gate refuses before any job check
 // Closing the gate fences a queued run at claim time.
@@ -115,11 +115,45 @@ await db.query("select finish_comfy_admin_run($1,false,'TIMEOUT',null)",[j5]);
 await db.query("update comfy_runtime_gates set expires_at=now()-interval '1 second' where runtime='modeljutsu-video@1'");
 await assert.rejects(jutsu("10000000-0000-4000-8000-000000000007"),/RUNTIME_NOT_AUTHORIZED/);
 
+// MiniMax H3 and MOSS: same settings (no blocking budget, unlimited runs, end date and switch still apply), alert set to 20.
+const failRun=async(run,code)=>{for(const q of ["select claim_comfy_admin_run($1) ok",`select finish_comfy_admin_run($1,false,'${code}',null) ok`]) assert.equal((await db.query(q,[run])).rows[0].ok,true);};
+const h3Gate=async()=>(await db.query("select remaining_runs,committed_usd,monthly_alert_usd::text alert from comfy_admin_gate")).rows[0];
+assert.deepEqual(await h3Gate(),{remaining_runs:0,committed_usd:"0.75",alert:"20"});
+await assert.rejects(h3("20000000-0000-4000-8000-000000000001"),/H3_NOT_AUTHORIZED/); // no run left
+await db.query("update comfy_admin_gate set remaining_runs=1,budget_usd=0");
+const h2=await h3("20000000-0000-4000-8000-000000000001");
+assert.deepEqual(await h3Gate(),{remaining_runs:0,committed_usd:"1.50",alert:"20"});
+await failRun(h2,"GPU_START_TIMEOUT");
+await db.query("update comfy_admin_gate set unlimited_runs=true");
+const h4=await h3("20000000-0000-4000-8000-000000000002");
+assert.equal((await h3Gate()).remaining_runs,0);
+await failRun(h4,"TIMEOUT");
+await db.query("update comfy_admin_gate set expires_at=now()-interval '1 second'");
+await assert.rejects(h3("20000000-0000-4000-8000-000000000003"),/H3_NOT_AUTHORIZED/);
+await db.query("update comfy_admin_gate set expires_at=now()+interval '1 hour',enabled=false");
+await assert.rejects(h3("20000000-0000-4000-8000-000000000003"),/H3_NOT_AUTHORIZED/);
+await db.query("update comfy_runtime_gates set enabled=true,unlimited_runs=true,remaining_runs=0,budget_usd=0 where runtime='moss-image@1'");
+const m3=await moss("20000000-0000-4000-8000-000000000004");
+assert.deepEqual((await db.query("select remaining_runs,monthly_alert_usd::text alert from comfy_runtime_gates where runtime='moss-image@1'")).rows[0],{remaining_runs:0,alert:"20"});
+await assert.rejects(moss("20000000-0000-4000-8000-000000000005",other),/RUNTIME_NOT_AUTHORIZED/);
+await failRun(m3,"TIMEOUT");
+// Usage per runtime: a GPU that never started is free, a run without a duration is capped at the engine limit.
+await db.query("update comfy_runs set modal_call_id='c',generation_seconds=null,created_at=now()-interval '1 hour',finished_at=now() where id=any($1)",[[h2,h4,m3]]);
+await db.query("update comfy_runs set modal_call_id='c',generation_seconds=12 where id=any($1)",[[h,id]]);
+const used=async(runtime,user=owner)=>{const u=(await db.query("select comfy_usage($1,$2) u",[user,runtime])).rows[0].u; return [Number(u.month_seconds),u.month_runs,u.running];};
+if(new Date().getUTCDate()>1 && new Date().getUTCDate()<28){
+  assert.deepEqual(await used("h3-video@1"),[552,2,0]);
+  assert.deepEqual(await used("moss-image@1"),[312,2,0]);
+}
+assert.deepEqual(await used("h3-video@1",other),[0,0,0]);
+
 // Grants: browsers cannot read gates nor call the admission function.
 await db.exec("set role authenticated;");
 await assert.rejects(db.query("select * from comfy_runtime_gates"),/permission denied/);
 await assert.rejects(db.query("select admit_comfy_runtime_run('moss-image@1','moss-image@1',$1,$2,'x','{}','{}','x')",[owner,"99999999-9999-4999-8999-999999999999"]),/permission denied/);
 await assert.rejects(db.query("select modeljutsu_usage($1)",[owner]),/permission denied/);
+await assert.rejects(db.query("select comfy_usage($1,'h3-video@1')",[owner]),/permission denied/);
+await assert.rejects(db.query("select admit_comfy_admin_run($1,$2,'x','{}','{}','x',null)",[owner,"99999999-9999-4999-8999-999999999999"]),/permission denied/);
 await db.exec("reset role");
 await db.close();
-console.log("PASS: MOSS runtime gate closed by default, licence gate, owner-only, template/runtime match, idempotency, active-job lock, 0.20 reserve, one-output finish, claim fencing, H3 behaviour preserved, Model Jutsu two outputs, failure codes, unlimited runs and usage, service-only grants.");
+console.log("PASS: MOSS runtime gate closed by default, licence gate, owner-only, template/runtime match, idempotency, active-job lock, 0.20 reserve, one-output finish, claim fencing, H3 behaviour preserved, Model Jutsu two outputs, failure codes, unlimited runs and usage for the three engines, service-only grants.");

@@ -16,7 +16,7 @@ import { PresetPicker } from "./preset-picker";
 import { generationPreview } from "@/lib/studio/preview";
 import type { StudioState } from "./use-studio";
 
-export function CreatePanel({ s, onOpenAdvanced, advancedOpen }: { s: StudioState; onOpenAdvanced: () => void; advancedOpen: boolean }) {
+export function CreatePanel({ s, onOpenAdvanced, advancedOpen, onOpenAccess }: { s: StudioState; onOpenAdvanced: () => void; advancedOpen: boolean; onOpenAccess: () => void }) {
   const { model, manifest, values } = s;
   const kind = model.kind as OutputKind;
   const prompt = manifest?.params.find(p => p.key === "prompt");
@@ -143,11 +143,10 @@ export function CreatePanel({ s, onOpenAdvanced, advancedOpen }: { s: StudioStat
         {model.availability === "available" && (
           <div className="mb-3 space-y-2">
             <CostSummary cost={s.readiness.cost} loaded={s.readiness.loaded} />
-            {s.readiness.allowance && (
-              <p className="text-right text-xs text-muted-foreground">
-                Authorization: {s.readiness.allowance.remaining_runs} run{s.readiness.allowance.remaining_runs === 1 ? "" : "s"} · ${s.readiness.allowance.available_usd.toFixed(2)} unreserved
-              </p>
-            )}
+            <p className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <button type="button" onClick={onOpenAccess} className="-my-1 py-1 underline underline-offset-2 hover:text-foreground">Dépenses et accès</button>
+              {s.readiness.allowance && <span>{s.readiness.allowance.unlimited_runs ? "Rendus sans limite" : `${s.readiness.allowance.remaining_runs} rendu${s.readiness.allowance.remaining_runs > 1 ? "s" : ""} restant${s.readiness.allowance.remaining_runs > 1 ? "s" : ""}`}</span>}
+            </p>
           </div>
         )}
         <button type="submit" disabled={!s.canGenerate}

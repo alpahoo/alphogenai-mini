@@ -18,7 +18,7 @@ export interface StudioRun {
   assets?: StudioAsset[];
 }
 
-export interface Allowance { remaining_runs: number; available_usd: number; committed_usd: number; expires_at: string | null; reserve_usd?: number }
+export interface Allowance { remaining_runs: number; unlimited_runs?: boolean; committed_usd: number; expires_at: string | null; reserve_usd?: number }
 
 /** Admin cost panel from the server: real gate reservation, configured GPU and a labelled estimate. */
 export interface CostInfo {

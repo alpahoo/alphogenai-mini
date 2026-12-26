@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import type { ModelJutsuAccess } from "@/lib/modeljutsu/access";
+import type { EngineAccess } from "@/lib/comfy/access";
+import { ACCESS_ENGINES, type AccessSlug } from "@/lib/comfy/access-engines";
 
 const field = "mt-2 w-full rounded-xl border border-border/60 bg-background px-3 py-2 disabled:opacity-50";
 const usd = (value: number) => value.toLocaleString("fr-FR", { style: "currency", currency: "USD" });
 
-/** Access settings and estimated spending. `refresh` changes when a run is reserved. */
-export function ModelJutsuAccessCard({ refresh }: { refresh: string }) {
-  const [access, setAccess] = useState<ModelJutsuAccess | null>(null);
+/** Access settings and estimated spending of one engine. `refresh` changes when a run is reserved. */
+export function AccessCard({ engine, refresh, onSaved }: { engine: AccessSlug; refresh: string; onSaved?: () => void }) {
+  const url = `/api/admin/comfy/access?template=${engine}`;
+  const [access, setAccess] = useState<EngineAccess | null>(null);
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
   const [expiresOn, setExpiresOn] = useState("");
@@ -16,18 +18,18 @@ export function ModelJutsuAccessCard({ refresh }: { refresh: string }) {
   const [unlimited, setUnlimited] = useState(false);
   const [alertUsd, setAlertUsd] = useState("");
 
-  const fillForm = useCallback((a: ModelJutsuAccess) => {
+  const fillForm = useCallback((a: EngineAccess) => {
     setExpiresOn(a.expires_at?.slice(0, 10) ?? ""); setRuns(String(a.remaining_runs));
     setUnlimited(a.unlimited_runs); setAlertUsd(a.monthly_alert_usd === null ? "" : String(a.monthly_alert_usd));
   }, []);
   const load = useCallback(async (fill: boolean) => {
     try {
-      const response = await fetch("/api/admin/modeljutsu/access", { cache: "no-store" });
+      const response = await fetch(url, { cache: "no-store" });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
       setAccess(data); if (fill) fillForm(data);
     } catch (error) { if (fill) setMessage(error instanceof Error && error.message ? error.message : "Réglages indisponibles"); }
-  }, [fillForm]);
+  }, [fillForm, url]);
 
   useEffect(() => { void load(true); }, [load, refresh]);
   // Live follow-up: every 5 s during a render, every 60 s otherwise; never overwrites what is being typed.
@@ -40,10 +42,10 @@ export function ModelJutsuAccessCard({ refresh }: { refresh: string }) {
   const save = async (patch: Record<string, unknown>) => {
     setSaving(true); setMessage("");
     try {
-      const response = await fetch("/api/admin/modeljutsu/access", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+      const response = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
-      setAccess(data); fillForm(data); setMessage("Réglages enregistrés.");
+      setAccess(data); fillForm(data); setMessage("Réglages enregistrés."); onSaved?.();
     } catch (error) { setMessage(error instanceof Error && error.message ? error.message : "Enregistrement impossible"); }
     finally { setSaving(false); }
   };
@@ -62,10 +64,11 @@ export function ModelJutsuAccessCard({ refresh }: { refresh: string }) {
   return (
     <section className="space-y-5 rounded-2xl border border-border/60 bg-card/30 p-5 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-medium">Dépenses et accès</h2>
+        <h2 className="font-medium">{ACCESS_ENGINES[engine].label} : dépenses et accès</h2>
         {access && <button type="button" disabled={saving} onClick={() => void save({ enabled: !access.enabled })} className="rounded-xl border border-border/60 px-3 py-1.5 hover:bg-muted/40 disabled:opacity-50">{access.enabled ? "Mettre les rendus en pause" : "Réactiver les rendus"}</button>}
       </div>
       {access && <>
+        {!(Date.parse(access.expires_at ?? "") > Date.now()) && <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-amber-700 dark:text-amber-200">Autorisation expirée : choisis une nouvelle date de fin, puis enregistre.</p>}
         {access.alert && <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-amber-700 dark:text-amber-200">Seuil d&apos;alerte atteint : {usd(access.spend.month_usd)} ce mois-ci, pour un seuil de {usd(access.monthly_alert_usd ?? 0)}. Les rendus ne sont pas bloqués.</p>}
         <dl className="grid gap-4 sm:grid-cols-3">
           {([["Aujourd'hui", access.spend.today_usd], ["Ce mois-ci", access.spend.month_usd], ["Mois dernier", access.spend.previous_month_usd]] as const).map(([label, value]) =>
