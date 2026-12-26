@@ -144,8 +144,9 @@ def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, 
 
 
 broker_secret = modal.Secret.from_name("alphagenai-modeljutsu-dispatch")
+database_secret = modal.Secret.from_name("alphogenai-comfy-broker")
 
-@app.function(image=broker_image, secrets=[broker_secret], timeout=2100, retries=0, max_containers=1, region=REGION)
+@app.function(image=broker_image, secrets=[broker_secret, database_secret], timeout=2100, retries=0, max_containers=1, region=REGION)
 def broker(run_id: str):
     """Private DB-backed adapter used by the SaaS dispatcher."""
     import json

@@ -36,6 +36,8 @@ export function ModelJutsuPanel() {
   const [videoPath, setVideoPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [runId, setRunId] = useState("");
+  const [dispatched, setDispatched] = useState(true);
   const prompt = useMemo(() => buildModelJutsuPrompt({ sentence, seconds, size, seed, promptMaker, redrawEveryShot, smallFaces, characters }), [sentence, seconds, size, seed, promptMaker, redrawEveryShot, smallFaces, characters]);
   const promptToSend = promptMaker ? sentence.trim() : prompt;
 
@@ -55,10 +57,24 @@ export function ModelJutsuPanel() {
       const response = await fetch("/api/admin/comfy/runs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         template: "modeljutsu", idempotency_key: crypto.randomUUID(), params: { prompt: promptToSend, seconds, size, seed, prompt_maker: promptMaker, redraw_every_shot: redrawEveryShot, small_faces: smallFaces, source_video_path: videoPath, character_images_json: JSON.stringify(characters.map(character => ({ id: character.id, paths: character.images, bigFace: character.bigFace, clothing: character.clothing, accessories: character.accessories }))) },
       }) });
-      const data = await response.json() as { run_id?: string; error?: string };
+      const data = await response.json() as { run_id?: string; error?: string; dispatched?: boolean };
       if (!response.ok) throw new Error(data.error ?? "Generation unavailable");
+      setRunId(data.run_id ?? "");
+      setDispatched(Boolean(data.dispatched));
       setMessage(`Run réservé : ${data.run_id}. Le suivi apparaîtra dans l’historique Studio.`);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Generation unavailable"); }
+    finally { setBusy(false); }
+  };
+  const retryDispatch = async () => {
+    if (!runId) return;
+    setBusy(true); setMessage("");
+    try {
+      const response = await fetch(`/api/admin/comfy/runs/${runId}`, { method: "POST" });
+      const data = await response.json() as { error?: string; dispatched?: boolean };
+      if (!response.ok) throw new Error(data.error ?? "Dispatch unavailable");
+      setDispatched(Boolean(data.dispatched));
+      setMessage(data.dispatched ? `Run envoyé au worker : ${runId}.` : `Run toujours en attente : ${runId}.`);
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Dispatch unavailable"); }
     finally { setBusy(false); }
   };
 
@@ -72,7 +88,7 @@ export function ModelJutsuPanel() {
         {characters.map(character => <div key={character.id} className="rounded-xl border border-border/60 p-4"><div className="mb-3 flex items-center justify-between"><span className="font-medium">Character {character.id}</span><label className="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" checked={character.bigFace} onChange={event => updateCharacter(character.id, { bigFace: event.target.checked })} />Big face</label></div><label className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-border/80 px-3 py-3 text-sm text-muted-foreground hover:text-foreground"><ImagePlus className="h-4 w-4" /><input type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={async event => { const files = Array.from(event.target.files ?? []).slice(0, 2); try { setBusy(true); const paths = await Promise.all(files.map(async file => upload(await prepareReferenceImage(file)))); updateCharacter(character.id, { images: paths }); setMessage(""); } catch (error) { setMessage(error instanceof Error ? error.message : "Upload failed"); } finally { setBusy(false); } }} className="min-w-0 flex-1 text-xs" /></label>{character.images.length > 0 && <p className="mt-2 truncate text-xs text-muted-foreground">{character.images.map(path => path.split("/").pop()).join(" · ")}</p>}<div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="text-xs text-muted-foreground">Vêtements<select value={character.clothing} onChange={event => updateCharacter(character.id, { clothing: event.target.value as ModelJutsuCharacter["clothing"] })} className="mt-1 w-full rounded-lg border border-border/60 bg-background px-2 py-2 text-sm text-foreground"><option value="video">Conserver ceux de la vidéo</option><option value="reference">Photo de référence</option></select></label><label className="text-xs text-muted-foreground">Accessoires<select value={character.accessories} onChange={event => updateCharacter(character.id, { accessories: event.target.value as ModelJutsuCharacter["accessories"] })} className="mt-1 w-full rounded-lg border border-border/60 bg-background px-2 py-2 text-sm text-foreground"><option value="video">Conserver ceux de la vidéo</option><option value="reference">Photo de référence</option></select></label></div></div>)}
         {characters.length < MODELJUTSU_MAX_CHARACTERS && <button type="button" onClick={addCharacter} className="rounded-lg border border-border/60 px-3 py-2 text-sm text-muted-foreground hover:text-foreground">+ Ajouter un personnage</button>}
         <div className="grid gap-3 text-sm sm:grid-cols-3"><label className="flex items-center gap-2 text-muted-foreground"><input type="checkbox" checked={promptMaker} onChange={event => setPromptMaker(event.target.checked)} />Prompt maker</label><label className="flex items-center gap-2 text-muted-foreground"><input type="checkbox" checked={redrawEveryShot} onChange={event => setRedrawEveryShot(event.target.checked)} />Redraw every shot</label><label className="flex items-center gap-2 text-muted-foreground"><input type="checkbox" checked={smallFaces} onChange={event => setSmallFaces(event.target.checked)} />Small Faces</label></div>
-      </div><aside className="space-y-4 rounded-2xl border border-border/60 bg-card/30 p-5"><div><p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Prompt envoyé au runtime</p><p className="mt-2 rounded-xl bg-background/70 p-4 text-sm leading-relaxed">{promptToSend || "Écris une instruction de remplacement."}</p><p className="mt-2 text-xs text-muted-foreground">{promptMaker ? "Le rédacteur Model Jutsu développera ce prompt pendant le run." : "Ce texte sera utilisé tel quel."}</p></div>{message && <div className="rounded-xl border border-primary/25 bg-primary/10 p-4 text-sm">{message}</div>}<button type="button" onClick={() => void submit()} disabled={busy} className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Préparation…" : "Réserver la génération"}</button><p className="text-xs text-muted-foreground">La réservation vérifie le runtime privé et le budget admin avant tout appel GPU.</p></aside></section>
+      </div><aside className="space-y-4 rounded-2xl border border-border/60 bg-card/30 p-5"><div><p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Prompt envoyé au runtime</p><p className="mt-2 rounded-xl bg-background/70 p-4 text-sm leading-relaxed">{promptToSend || "Écris une instruction de remplacement."}</p><p className="mt-2 text-xs text-muted-foreground">{promptMaker ? "Le rédacteur Model Jutsu développera ce prompt pendant le run." : "Ce texte sera utilisé tel quel."}</p></div>{message && <div className="rounded-xl border border-primary/25 bg-primary/10 p-4 text-sm">{message}</div>}{runId && !dispatched && <button type="button" onClick={() => void retryDispatch()} disabled={busy} className="w-full rounded-xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 text-sm font-semibold text-amber-200 disabled:opacity-50">Relancer le dispatch du run réservé</button>}<button type="button" onClick={() => void submit()} disabled={busy} className="w-full rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Préparation…" : "Réserver la génération"}</button><p className="text-xs text-muted-foreground">La réservation vérifie le runtime privé et le budget admin avant tout appel GPU.</p></aside></section>
     </div></main>
   );
 }
