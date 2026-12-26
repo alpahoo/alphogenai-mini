@@ -1,5 +1,5 @@
-export const MODELJUTSU_MAX_SECONDS = 10;
-export const MODELJUTSU_MAX_CHARACTERS = 4;
+export const MODELJUTSU_MAX_SECONDS = 5;
+export const MODELJUTSU_MAX_CHARACTERS = 1;
 
 export type ModelJutsuCharacter = {
   id: number;

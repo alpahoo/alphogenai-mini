@@ -13,16 +13,16 @@ export function resolveModelJutsu(input: unknown, owner: string) {
   const source = input as Record<string, unknown>;
   if (typeof source.prompt !== "string" || source.prompt.trim().length < 3 || source.prompt.length > 4000) throw new InputError("Prompt must contain 3–4000 characters");
   const seconds = Number(source.seconds), size = Number(source.size), seed = Number(source.seed);
-  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 10) throw new InputError("Model Jutsu duration must be between 1 and 10 seconds");
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 5) throw new InputError("Model Jutsu duration must be between 1 and 5 seconds");
   if (size !== 480 && size !== 768) throw new InputError("Model Jutsu size must be 480 or 768");
   if (!Number.isInteger(seed) || seed < 0 || seed > 2 ** 48) throw new InputError("Invalid seed");
   const videoPath = ownedPath(source.source_video_path, owner);
   let characters: Character[];
   try { characters = JSON.parse(String(source.character_images_json)); } catch { throw new InputError("Invalid character references"); }
-  if (!Array.isArray(characters) || characters.length < 1 || characters.length > 4) throw new InputError("Model Jutsu supports 1–4 characters");
+  if (!Array.isArray(characters) || characters.length !== 1) throw new InputError("Model Jutsu currently supports exactly 1 character");
   const graph: Graph = {
     "1": { class_type: "LoadVideo", inputs: { file: "source.mp4" } },
-    "5": { class_type: "ModelJutsuCharacters", inputs: { big_face_1: true, big_face_2: true, big_face_3: true, big_face_4: true } },
+    "5": { class_type: "ModelJutsuCharacters", inputs: { big_face_1: false, big_face_2: false, big_face_3: false, big_face_4: false } },
     "6": { class_type: "ModelJutsuPlan", inputs: { video: ["1", 0], characters: ["5", 0], writer: ["7", 0], prompt_maker: source.prompt_maker !== false, text: source.prompt.trim(), size: String(size), seconds } },
     "7": { class_type: "CLIPLoader", inputs: { clip_name: "qwen3.8_27b_wxa8_gptq.safetensors", type: "stable_diffusion", device: "default" } },
     "8": { class_type: "UNETLoader", inputs: { unet_name: "minimax_h3_ref2va_pruned_int8_convrot.safetensors", weight_dtype: "default" } },
@@ -41,14 +41,14 @@ export function resolveModelJutsu(input: unknown, owner: string) {
     if (!character || character.id !== index + 1 || !Array.isArray(character.paths) || character.paths.length < 1 || character.paths.length > 2) throw new InputError("Invalid character references");
     const paths = character.paths.map(path => ownedPath(path, owner)); imageCount += paths.length;
     if (imageCount > 9) throw new InputError("Model Jutsu accepts at most 9 reference images");
-    graph["5"].inputs[`big_face_${index + 1}`] = character.bigFace !== false;
+    graph["5"].inputs[`big_face_${index + 1}`] = false;
     paths.forEach((_, photoIndex) => {
       const nodeId = String(20 + index * 2 + photoIndex), name = `character_${index + 1}_${photoIndex + 1}.png`;
       graph[nodeId] = { class_type: "LoadImage", inputs: { image: name } };
       graph["5"].inputs[`character_${index + 1}.${photoIndex === 0 ? `character ${index + 1}` : `character ${index + 1} - image ${photoIndex + 1}`}`] = [nodeId, 0];
     });
-    normalized.push({ ...character, paths });
+    normalized.push({ ...character, paths, bigFace: false });
   }
-  const params: Record<string, string | number> = { prompt: source.prompt.trim(), seconds, size, seed, prompt_maker: source.prompt_maker === false ? "false" : "true", redraw_every_shot: source.redraw_every_shot === true ? "true" : "false", small_faces: source.small_faces === true ? "true" : "false", source_video_path: videoPath, character_images_json: JSON.stringify(normalized) };
+  const params: Record<string, string | number> = { prompt: source.prompt.trim(), seconds, size, seed, prompt_maker: source.prompt_maker === false ? "false" : "true", redraw_every_shot: source.redraw_every_shot === true ? "true" : "false", small_faces: "false", source_video_path: videoPath, character_images_json: JSON.stringify(normalized) };
   return { graph, hash: graphHash(graph), params, referencePath: null, variant: "swap", runtime: "modeljutsu-video@1", template: "modeljutsu@1" };
 }

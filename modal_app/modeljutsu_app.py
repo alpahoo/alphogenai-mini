@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 import time
+import asyncio
+from datetime import datetime, timezone
 from pathlib import Path
 
 import modal
@@ -24,7 +26,11 @@ COMFY_VERSION = "v0.50.0"
 COMFY_DIR = "/root/ComfyUI"
 MODELS_DIR = "/models"
 COMFY_URL = "http://127.0.0.1:8188"
-MAX_SECONDS = 10
+MODELJUTSU_MAX_SECONDS = 5
+MODELJUTSU_MIN_REMAINING_SECONDS = 360
+MODELJUTSU_TRANSFER_MARGIN_SECONDS = 60
+MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS = 720
+MODELJUTSU_BROKER_TIMEOUT_SECONDS = 840
 CPU = 8
 MEMORY_GIB = 64
 
@@ -50,7 +56,7 @@ broker_secret = modal.Secret.from_name("alphogenai-comfy-broker")
 
 def build_workflow(video: str, photos: list[str], sentence: str, size: int, seconds: int, seed: int,
                    prompt_maker: bool, redraw_every_shot: bool, small_faces: bool, big_faces: list[bool]) -> dict:
-    if not 1 <= seconds <= MAX_SECONDS:
+    if not 1 <= seconds <= MODELJUTSU_MAX_SECONDS:
         raise ValueError("MODELJUTSU_SECONDS_OUT_OF_RANGE")
     if not 1 <= len(photos) <= 9:
         raise ValueError("MODELJUTSU_REFERENCE_COUNT_OUT_OF_RANGE")
@@ -91,7 +97,7 @@ def build_workflow(video: str, photos: list[str], sentence: str, size: int, seco
 @app.function(
     image=image, gpu="H100", cpu=CPU, memory=MEMORY_GIB * 1024,
     volumes={MODELS_DIR: volume.with_mount_options(read_only=True)},
-    timeout=1800, max_containers=1, scaledown_window=10, retries=0, region=REGION,
+    timeout=MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS, max_containers=1, scaledown_window=10, region=REGION,
     block_network=True, restrict_modal_access=True, single_use_containers=True,
 )
 def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, size: int, seconds: int,
@@ -101,6 +107,8 @@ def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, 
     import requests
 
     t0 = time.time()
+    # Publish the cancellation handle before model loading or generation starts.
+    yield {"call_id": modal.current_function_call_id()}
     input_dir = Path(COMFY_DIR) / "input"
     input_dir.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
@@ -122,7 +130,7 @@ def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, 
                 time.sleep(1)
         else:
             raise RuntimeError("COMFY_START_TIMEOUT")
-        workflow = build_workflow(video, photos, sentence, size, seconds, seed, prompt_maker, redraw_every_shot, small_faces, big_faces or [True] * 4)
+        workflow = build_workflow(video, photos, sentence, size, seconds, seed, prompt_maker, redraw_every_shot, False, [False] * 4)
         response = requests.post(f"{COMFY_URL}/prompt", json={"prompt": workflow}, timeout=30)
         response.raise_for_status()
         prompt_id = response.json()["prompt_id"]
@@ -134,11 +142,12 @@ def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, 
                 break
             time.sleep(3)
         if history["status"]["status_str"] == "error":
-            return {"error": "COMFY_GENERATION_FAILED", "generation_seconds": round(time.time() - t0)}
+            raise RuntimeError("COMFY_GENERATION_FAILED")
         item = next(x for value in history["outputs"]["16"].values() for x in value if isinstance(x, dict) and "filename" in x)
         output = requests.get(f"{COMFY_URL}/view", params={key: item[key] for key in ("filename", "subfolder", "type")}, timeout=120)
         output.raise_for_status()
-        return {"mp4": output.content, "generation_seconds": round(time.time() - t0)}
+        from modal_app.comfy.transfer import output_frames
+        yield from output_frames({"mp4": output.content, "generation_seconds": round(time.time() - t0)})
     finally:
         proc.terminate()
 
@@ -146,12 +155,33 @@ def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, 
 broker_secret = modal.Secret.from_name("alphagenai-modeljutsu-dispatch")
 database_secret = modal.Secret.from_name("alphogenai-comfy-broker")
 
-@app.function(image=broker_image, secrets=[broker_secret, database_secret], timeout=2100, retries=0, max_containers=1, region=REGION)
+@app.function(image=broker_image, secrets=[broker_secret, database_secret], timeout=MODELJUTSU_BROKER_TIMEOUT_SECONDS, retries=0, max_containers=1, region=REGION)
 def broker(run_id: str):
     """Private DB-backed adapter used by the SaaS dispatcher."""
     import json
     import os
     from supabase import create_client
+    from modal_app.comfy.transfer import receive_output
+
+    def error_code(error: Exception) -> str:
+        text = str(error)
+        if "BlobCreate" in text or "AuthError" in text or "401" in text:
+            return "MODAL_AUTH_ERROR_401"
+        if isinstance(error, TimeoutError):
+            return "EXECUTION_DEADLINE_EXCEEDED"
+        for marker in ("INVALID_OUTPUT", "INCOMPLETE_OUTPUT", "INVALID_DURATION", "EXECUTOR_START_EXPIRED"):
+            if marker in text:
+                return marker
+        return f"{type(error).__name__.upper()}"[:80]
+
+    def deadline_seconds(row: dict) -> float:
+        value = row.get("execution_deadline")
+        if not value:
+            raise RuntimeError("EXECUTION_DEADLINE_MISSING")
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp() - time.time()
 
     db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
     if db.rpc("claim_comfy_admin_run", {"p_run": run_id}).execute().data is not True:
@@ -161,6 +191,9 @@ def broker(run_id: str):
     try:
         row = db.table("comfy_runs").select("*").eq("id", run_id).single().execute().data
         params = row["params_effective"]
+        remaining = deadline_seconds(row)
+        if remaining < MODELJUTSU_MIN_REMAINING_SECONDS:
+            raise TimeoutError("EXECUTION_DEADLINE_TOO_CLOSE")
         characters = json.loads(params["character_images_json"])
         files: dict[str, bytes] = {}
         video_name = "source.mp4"
@@ -171,7 +204,28 @@ def broker(run_id: str):
                 name = f"character_{character['id']}_{index}.png"
                 files[name] = db.storage.from_("modeljutsu-inputs").download(path)
                 photos.append(name)
-        result = swap.remote(files, video_name, photos, params["prompt"], int(params["size"]), int(params["seconds"]), int(params["seed"]), params["prompt_maker"] == "true", params["redraw_every_shot"] == "true", params["small_faces"] == "true", [bool(c.get("bigFace", True)) for c in characters])
+        async def collect():
+            call = None
+            stream = swap.remote_gen.aio(files, video_name, photos, params["prompt"], int(params["size"]), int(params["seconds"]), int(params["seed"]), params["prompt_maker"] == "true", params["redraw_every_shot"] == "true", False, [False] * len(characters))
+            try:
+                remaining = deadline_seconds(row)
+                if remaining <= MODELJUTSU_TRANSFER_MARGIN_SECONDS:
+                    raise TimeoutError("EXECUTION_DEADLINE_TOO_CLOSE")
+                budget = min(MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS, int(remaining - MODELJUTSU_TRANSFER_MARGIN_SECONDS))
+                async with asyncio.timeout(budget):
+                    header = await anext(stream)
+                    if not isinstance(header, dict) or not str(header.get("call_id", "")).startswith("fc-"):
+                        raise ValueError("INVALID_EXECUTOR_HANDLE")
+                    call_id = header["call_id"]
+                    call = modal.FunctionCall.from_id(call_id)
+                    db.table("comfy_runs").update({"modal_call_id": call_id}).eq("id", run_id).execute()
+                    return await receive_output(stream)
+            finally:
+                if call is not None:
+                    await call.cancel.aio(terminate_containers=True)
+                await stream.aclose()
+
+        result = asyncio.run(collect())
         raw = result.get("mp4")
         if not isinstance(raw, bytes) or len(raw) > 100 * 1024 * 1024 or raw[4:8] != b"ftyp":
             raise ValueError("INVALID_OUTPUT")
@@ -181,8 +235,10 @@ def broker(run_id: str):
             uploaded.append(key)
             db.table("comfy_assets").insert({"run_id": run_id, "owner_id": row["user_id"], "role": role, "storage_key": key}).execute()
         finished = db.rpc("finish_comfy_admin_run", {"p_run": run_id, "p_success": True, "p_error": None, "p_seconds": result.get("generation_seconds")}).execute().data is True
-    except Exception:
-        db.rpc("finish_comfy_admin_run", {"p_run": run_id, "p_success": False, "p_error": "GENERATION_FAILED", "p_seconds": None}).execute()
+    except Exception as error:
+        code = error_code(error)
+        print(f"modeljutsu_run_failed run={run_id} code={code}")
+        db.rpc("finish_comfy_admin_run", {"p_run": run_id, "p_success": False, "p_error": code, "p_seconds": None}).execute()
     finally:
         if not finished:
             if uploaded: db.storage.from_("comfy-outputs").remove(uploaded)
