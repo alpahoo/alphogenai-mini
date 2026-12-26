@@ -39,8 +39,8 @@ Release order: migration `20261228_modeljutsu_admin_controls.sql`, then the engi
   they need a face model whose licence excludes commercial use.
 - Without prompt maker the text is used as is and must contain the sections `subject_definitions:`, `summary:`,
   `retention_analysis:` and `detailed_description:`; the site refuses it otherwise.
-- A clip of 5 to 10 s without cuts is made in one single take (243 frames at most). "Une seule prise" unchecked, or a clip
-  with cuts: pieces of up to 5.2 s, each going on from the last. The text H3 was given is printed in the private Modal log
+- A clip longer than 5.2 s is made in pieces, each going on from the last. "Une seule prise" (off by default) makes up to 10 s
+  without cuts in one go: in its only test (27 December 2026) the source person was not replaced. The text H3 was given is printed in the private Modal log
   between `modeljutsu_prompt_begin` and `modeljutsu_prompt_end`.
 - At size 768, a clip under 80% of the 1-megapixel budget (for example 480x832) is enlarged before the render: the
   nodes never scale up by themselves.

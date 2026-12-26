@@ -28,7 +28,7 @@ MODELS_DIR = "/models"
 COMFY_URL = "http://127.0.0.1:8188"
 MODELJUTSU_MAX_SECONDS = 10
 # All below the SQL 30-minute deadline. A 5 s clip takes about 300 s once the GPU has started. A longer
-# clip is one single take of up to 10 s, or pieces of up to 5.2 s when it has cuts, and gets a longer limit.
+# clip is made in pieces of up to 5.2 s (or, as an experiment, one single take) and gets a longer limit.
 MODELJUTSU_START_WINDOW_SECONDS = 180
 MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS = 1200
 MODELJUTSU_TRANSFER_MARGIN_SECONDS = 75
@@ -80,7 +80,7 @@ database_secret = modal.Secret.from_name("alphogenai-comfy-broker")
 
 
 def build_workflow(video: str, photos: list[str], sentence: str, size: int, seconds: int, seed: int,
-                   prompt_maker: bool, redraw_every_shot: bool, single_take: bool = True) -> dict:
+                   prompt_maker: bool, redraw_every_shot: bool, single_take: bool = False) -> dict:
     """Big face and Small Faces stay off: both need a face model that is not licensed for commercial use."""
     if not 1 <= seconds <= MODELJUTSU_MAX_SECONDS:
         raise ValueError("MODELJUTSU_SECONDS_OUT_OF_RANGE")
@@ -173,7 +173,7 @@ def swap(job: dict, start_before: float):
         else:
             raise RuntimeError("COMFY_START_TIMEOUT")
         workflow = build_workflow(job["video"], job["photos"], job["sentence"], job["size"], job["seconds"], job["seed"],
-                                  job["prompt_maker"], job["redraw_every_shot"], job.get("single_take", True))
+                                  job["prompt_maker"], job["redraw_every_shot"], job.get("single_take", False))
         response = requests.post(f"{COMFY_URL}/prompt", json={"prompt": workflow}, timeout=30)
         response.raise_for_status()
         prompt_id = response.json()["prompt_id"]
@@ -261,7 +261,7 @@ def broker(run_id: str):
         job = {"files": files, "video": video_name, "photos": photos, "sentence": params["prompt"],
                "size": int(params["size"]), "seconds": int(params["seconds"]), "seed": int(params["seed"]),
                "prompt_maker": params["prompt_maker"] == "true", "redraw_every_shot": params["redraw_every_shot"] == "true",
-               "single_take": params.get("single_take", "true") == "true"}
+               "single_take": params.get("single_take", "false") == "true"}
 
         def save_call_id(call_id: str):
             db.table("comfy_runs").update({"modal_call_id": call_id}).eq("id", run_id).execute()
