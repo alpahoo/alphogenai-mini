@@ -7,7 +7,7 @@
   "access": "admin",
   "variants": {"text": "t2i"},
   "params": [
-    {"key": "prompt", "label": "Prompt", "widget": "text", "required": true, "maxLength": 2000, "target": {"node": "4", "input": "text"},
+    {"key": "prompt", "label": "Prompt", "widget": "text", "required": true, "maxLength": 3000, "target": {"node": "4", "input": "text"},
      "tier": "simple", "help": "Describe subject, composition, lighting, style and any text to render."},
     {"key": "aspect", "label": "Format", "widget": "select", "options": ["1:1", "4:3", "3:4", "16:9", "9:16", "3:2", "2:3"], "default": "1:1",
      "optionLabels": {"1:1": "Square", "4:3": "Landscape 4:3", "3:4": "Portrait 3:4", "16:9": "Wide", "9:16": "Tall", "3:2": "Photo landscape", "2:3": "Photo portrait"},

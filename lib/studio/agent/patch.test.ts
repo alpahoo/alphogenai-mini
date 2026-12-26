@@ -69,7 +69,7 @@ describe("proposePatch: types, bounds, options, combinations", () => {
     expect(codes(proposePatch(mossCtx(), { cfg: 2.55 }))).toEqual(["invalid_value:cfg"]);
     expect(codes(proposePatch(mossCtx(), { aspect: "21:9" }))).toEqual(["invalid_value:aspect"]);
     expect(codes(proposePatch(mossCtx(), { prompt: "ab" }))).toEqual(["invalid_value:prompt"]);
-    expect(codes(proposePatch(mossCtx(), { prompt: "a".repeat(2001) }))).toEqual(["invalid_value:prompt"]);
+    expect(codes(proposePatch(mossCtx(), { prompt: "a".repeat(3001) }))).toEqual(["invalid_value:prompt"]);
     expect(codes(proposePatch(h3Ctx(), { seconds: 11 }))).toEqual(["invalid_value:seconds"]);
     expect(codes(proposePatch(h3Ctx(), { audio_shift_s: 0.61 }))).toEqual(["invalid_value:audio_shift_s"]);
   });
