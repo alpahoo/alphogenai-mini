@@ -52,7 +52,7 @@ export async function POST(req:Request) {
         ? await db.rpc("admit_comfy_modeljutsu_run",{p_user:auth.user.id,p_key:body.idempotency_key,p_prompt:resolved.params.prompt,p_params:resolved.params,p_graph:resolved.graph,p_hash:resolved.hash})
         : await db.rpc("admit_comfy_runtime_run",{p_runtime:entry.runtime,p_template:resolved.template,p_user:auth.user.id,p_key:body.idempotency_key,
             p_prompt:resolved.params.prompt,p_params:resolved.params,p_graph:resolved.graph,p_hash:resolved.hash});
-    if(error || !runId)return NextResponse.json({error:"Admission refused: authorization, budget, quota or active job"},{status:409});
+    if(error || !runId)return NextResponse.json({error:"Admission refused: authorization, quota or active job"},{status:409});
     // A durable outbox keeps the run recoverable without admitting another GPU execution.
     let dispatched=true;
     try {await dispatchRun(runId, entry.runtime);}catch{dispatched=false;}

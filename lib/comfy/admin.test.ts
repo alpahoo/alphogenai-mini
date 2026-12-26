@@ -25,7 +25,7 @@ const mossGate = (budget: unknown, committed: unknown) => ({
   remaining_runs: 1, budget_usd: budget, committed_usd: committed, reserve_usd: 0.2,
 });
 
-describe("runtimeGateState budget readiness (integer cents)", () => {
+describe("runtimeGateState readiness", () => {
   const env = { ...process.env };
   beforeEach(() => {
     vi.clearAllMocks();
@@ -35,30 +35,20 @@ describe("runtimeGateState budget readiness (integer cents)", () => {
   });
   afterEach(() => { process.env = { ...env }; });
 
-  it("is ready with budget 0.60 and 0.40 committed (exactly one 0.20 reserve left)", async () => {
-    mockGate("comfy_runtime_gates", mossGate(0.6, 0.4));
+  it("follows the spending without blocking, even past the former budget", async () => {
+    mockGate("comfy_runtime_gates", mossGate("0.60", "0.80"));
     const s = await runtimeGateState(USER, "moss-image@1", "COMFY_MOSS_ENABLED");
     expect(s.ready).toBe(true);
-    expect(s.allowance?.available_usd).toBe(0.2);
-    expect(s.allowance?.committed_usd).toBe(0.4);
+    expect(s.allowance).toMatchObject({ remaining_runs: 1, committed_usd: 0.8 });
   });
-  it("is not ready with 0.19 available", async () => {
-    mockGate("comfy_runtime_gates", mossGate(0.59, 0.4));
-    const s = await runtimeGateState(USER, "moss-image@1", "COMFY_MOSS_ENABLED");
-    expect(s.ready).toBe(false);
-    expect(s.allowance?.available_usd).toBe(0.19);
-  });
-  it("is not ready once the budget is fully committed or exceeded", async () => {
-    mockGate("comfy_runtime_gates", mossGate(0.6, 0.6));
-    expect((await runtimeGateState(USER, "moss-image@1", "COMFY_MOSS_ENABLED")).ready).toBe(false);
-    mockGate("comfy_runtime_gates", mossGate(0.6, 0.8));
-    const s = await runtimeGateState(USER, "moss-image@1", "COMFY_MOSS_ENABLED");
-    expect(s.ready).toBe(false);
-    expect(s.allowance?.available_usd).toBe(0);
-  });
-  it("accepts numeric values returned as strings", async () => {
-    mockGate("comfy_runtime_gates", mossGate("0.60", "0.40"));
-    expect((await runtimeGateState(USER, "moss-image@1", "COMFY_MOSS_ENABLED")).ready).toBe(true);
+  it("needs a run left unless runs are unlimited; the end date always applies", async () => {
+    const codes = async (row: Record<string, unknown>) => {
+      mockGate("comfy_runtime_gates", { ...mossGate(1, 0), remaining_runs: 0, ...row });
+      return (await runtimeGateState(USER, "moss-image@1", "COMFY_MOSS_ENABLED")).blockers.map(b => b.code);
+    };
+    expect(await codes({ unlimited_runs: false })).toEqual(["no_runs_left"]);
+    expect(await codes({ unlimited_runs: true })).toEqual([]);
+    expect(await codes({ unlimited_runs: true, expires_at: "2026-12-21T00:00:00Z" })).toEqual(["expired"]);
   });
   it("returns the per-run reservation read from the gate row", async () => {
     mockGate("comfy_runtime_gates", { ...mossGate(1.05, 0.6), reserve_usd: "0.45" });
@@ -71,7 +61,7 @@ describe("runtimeGateState budget readiness (integer cents)", () => {
   });
 });
 
-describe("pilotState (H3, 0.75 reserve) budget readiness", () => {
+describe("pilotState (H3) readiness", () => {
   const env = { ...process.env };
   beforeEach(() => {
     vi.clearAllMocks();
@@ -84,7 +74,7 @@ describe("pilotState (H3, 0.75 reserve) budget readiness", () => {
     enabled: true, rights_confirmed_at: "2026-11-08T00:00:00Z", allowed_user_id: USER, expires_at: future(),
     remaining_runs: 1, budget_usd: budget, committed_usd: committed,
   });
-  it("is ready with exactly one 0.75 reserve left (2.25 - 1.50)", async () => {
+  it("is ready with a run left", async () => {
     mockGate("comfy_admin_gate", h3Gate(2.25, 1.5));
     expect((await pilotState(USER)).ready).toBe(true);
   });
@@ -92,19 +82,20 @@ describe("pilotState (H3, 0.75 reserve) budget readiness", () => {
     mockGate("comfy_admin_gate", h3Gate(2.25, 1.5));
     expect((await pilotState(USER)).reservation_usd).toBe(0.75);
   });
-  it("is not ready with 0.74 left", async () => {
-    mockGate("comfy_admin_gate", h3Gate(2.24, 1.5));
-    expect((await pilotState(USER)).ready).toBe(false);
+  it("follows the spending without blocking, and accepts unlimited runs", async () => {
+    mockGate("comfy_admin_gate", { ...h3Gate(2.25, 9), remaining_runs: 0, unlimited_runs: true });
+    expect((await pilotState(USER)).ready).toBe(true);
+    mockGate("comfy_admin_gate", { ...h3Gate(2.25, 0), remaining_runs: 0, unlimited_runs: false });
+    expect((await pilotState(USER)).blockers.map(b => b.code)).toEqual(["no_runs_left"]);
   });
-  it("explains the current production lock (gate off, expired, no runs, fully reserved) without user ids", async () => {
+  it("explains the current production lock (gate off, expired, no runs) without user ids", async () => {
     // Snapshot of the real H3 gate on 2026-11-20 (read-only): the 3 pilot runs reserved the whole 2.25.
     mockGate("comfy_admin_gate", { ...h3Gate(2.25, 2.25), enabled: false, remaining_runs: 0, expires_at: "2026-11-09T00:05:10Z" });
     const st = await pilotState(USER);
     expect(st.ready).toBe(false);
-    expect(st.blockers.map(b => b.code)).toEqual(["gate_disabled", "expired", "no_runs_left", "budget_insufficient"]);
+    expect(st.blockers.map(b => b.code)).toEqual(["gate_disabled", "expired", "no_runs_left"]);
     expect(st.reason).toBe("GPU authorization is off.");
     expect(st.blockers.find(b => b.code === "expired")?.message).toContain("2026-11-09");
-    expect(st.blockers.find(b => b.code === "budget_insufficient")?.message).toBe("Not enough unreserved budget for one run (one run reserves $0.75, $0.00 left).");
     expect(JSON.stringify(st.blockers)).not.toContain(USER);
   });
   it("names server switches without exposing their values", async () => {

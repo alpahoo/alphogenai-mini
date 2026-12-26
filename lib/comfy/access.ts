@@ -1,29 +1,23 @@
 import { InputError } from "@/lib/comfy/template";
+import { ACCESS_ENGINES, type AccessSlug } from "./access-engines";
 
-export const MODELJUTSU_RUNTIME = "modeljutsu-video@1";
-/**
- * Estimated Modal cost per GPU second, from the invoice of 26 Dec 2026: $0.70 for 273 s, $0.91 for 356 s.
- * Modal publishes the real cost later, so the live figures are always shown as estimates.
- */
-export const MODELJUTSU_USD_PER_SECOND = 0.0026;
 export const MAX_RUNS = 10_000;
 const MAX_YEARS = 10;
 
-export type ModelJutsuUsage = {
+export type EngineUsage = {
   month: string; today_seconds: number; month_seconds: number; previous_month_seconds: number; month_runs: number; running: number;
 };
-export type ModelJutsuGate = {
+export type EngineGate = {
   enabled: boolean; expires_at: string | null; remaining_runs: number; unlimited_runs: boolean; monthly_alert_usd: number | string | null;
 };
-export type ModelJutsuAccess = {
+export type EngineAccess = {
   enabled: boolean; expires_at: string | null; remaining_runs: number; unlimited_runs: boolean; monthly_alert_usd: number | null;
   spend: { today_usd: number; month_usd: number; previous_month_usd: number; month_runs: number; running: boolean };
   alert: boolean;
 };
 
-const usd = (seconds: unknown) => Math.round(Number(seconds) * MODELJUTSU_USD_PER_SECOND * 100) / 100;
-
-export function accessView(gate: ModelJutsuGate, usage: ModelJutsuUsage): ModelJutsuAccess {
+export function accessView(slug: AccessSlug, gate: EngineGate, usage: EngineUsage): EngineAccess {
+  const usd = (seconds: unknown) => Math.round(Number(seconds) * ACCESS_ENGINES[slug].usdPerSecond * 100) / 100;
   const threshold = gate.monthly_alert_usd === null ? null : Number(gate.monthly_alert_usd);
   const month = usd(usage.month_seconds);
   return {

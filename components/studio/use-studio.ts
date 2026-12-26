@@ -316,7 +316,7 @@ export function useStudio() {
   return {
     model, manifest, values, setValue, applyValues, applyPreset, selectModel, errors, variant,
     reference, uploadReference, selectLibraryReference, clearReference,
-    readiness, history, historyError, refreshHistory, current, openRun, activeRun,
+    readiness, refreshReadiness, history, historyError, refreshHistory, current, openRun, activeRun,
     generate, canGenerate, blockers, blockerList, busy, error, setError, notice, setNotice, retryDispatch, removeRun,
     media, signMedia, download, reuse, compareWith, setCompareWith, compareCandidates,
     assistant,
