@@ -10,7 +10,8 @@
  * Bounds (no unlimited request loop):
  * - requests time out after `requestTimeoutMs`;
  * - consecutive errors back off exponentially and stop after `maxConsecutiveErrors`;
- * - polling stops once the run is older than `maxAgeMs` (server deadlines expire runs well before);
+ * - polling stops once the run is older than `maxAgeMs`, but only after a check made past that age: a run that
+ *   ended while the tab was hidden must show its real result, not stay on "Running";
  * - a hidden tab sends no request; it re-checks on `wake()` (tab visible again).
  */
 
@@ -63,6 +64,7 @@ export function startRunPolling<Run extends PollableRun>(o: RunPollerOptions<Run
   let errors = 0;
   let stopped = false;
   let inFlight = false;
+  let checkedPastMaxAge = false;
   let timer: unknown = null;
   let controller: AbortController | null = null;
 
@@ -76,7 +78,7 @@ export function startRunPolling<Run extends PollableRun>(o: RunPollerOptions<Run
 
   const schedule = () => {
     if (stopped) return;
-    if (age() > maxAgeMs) { finish("max_age"); return; }
+    if (age() > maxAgeMs && checkedPastMaxAge) { finish("max_age"); return; }
     const base = o.delay(status, age());
     if (base === null) { finish("terminal"); return; }
     const ms = errors > 0 ? Math.min(maxBackoffMs, base * 2 ** errors) : base;
@@ -94,6 +96,7 @@ export function startRunPolling<Run extends PollableRun>(o: RunPollerOptions<Run
       const run = await o.fetchRun(id, c.signal);
       if (stopped) return;
       errors = 0;
+      checkedPastMaxAge = age() > maxAgeMs;
       if (run && run.id === id) {
         status = run.status;
         o.onUpdate(run);
