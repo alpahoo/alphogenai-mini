@@ -32,7 +32,8 @@ export async function POST(req:Request) {
     if(!slug)throw new InputError("Unknown template");
     const entry=TEMPLATES[slug];
     const dispatchUrl = slug === "modeljutsu" ? process.env.MODELJUTSU_DISPATCH_URL : process.env.COMFY_DISPATCH_URL;
-    if(process.env[entry.enabledEnv]!=="true" || !dispatchUrl || !process.env.COMFY_DISPATCH_SECRET)
+    const dispatchSecret = slug === "modeljutsu" ? process.env.MODELJUTSU_DISPATCH_SECRET : process.env.COMFY_DISPATCH_SECRET;
+    if(process.env[entry.enabledEnv]!=="true" || !dispatchUrl || !dispatchSecret)
       return NextResponse.json({error:slug==="minimax-h3"?"H3 pilot is disabled":"This runtime is disabled"},{status:503});
     const resolved=entry.resolve(body.params,auth.user.id);
     const policy=screenPrompt(String(resolved.params.prompt));

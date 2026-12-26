@@ -6,7 +6,7 @@ import { gateBlockers } from "./gate-blockers";
 export const privateHeaders = { "Cache-Control": "private, no-store", "Vary": "Cookie" };
 export async function dispatchRun(runId: string, runtime?: string) {
   const url = runtime === "modeljutsu-video@1" ? process.env.MODELJUTSU_DISPATCH_URL : process.env.COMFY_DISPATCH_URL;
-  const secret = process.env.COMFY_DISPATCH_SECRET;
+  const secret = runtime === "modeljutsu-video@1" ? process.env.MODELJUTSU_DISPATCH_SECRET : process.env.COMFY_DISPATCH_SECRET;
   if (!url || !secret || new URL(url).protocol !== "https:") throw new Error("Comfy dispatcher is not configured");
   const response = await fetch(url, { method:"POST", headers:{"Content-Type":"application/json","x-comfy-secret":secret},
     body:JSON.stringify({run_id:runId}), signal:AbortSignal.timeout(10_000), redirect:"error" });
@@ -53,10 +53,12 @@ export async function runtimeGateState(userId: string, runtime: string, enabledE
   const reserve = Number(gate.reserve_usd);
   // Integer cents: 0.60 - 0.40 must equal 0.20 exactly (SQL numeric is exact, JS doubles are not).
   const money = gateMoney(gate.budget_usd, gate.committed_usd, gate.reserve_usd);
-  const dispatchConfigured = runtime === "modeljutsu-video@1" ? !!process.env.MODELJUTSU_DISPATCH_URL : !!process.env.COMFY_DISPATCH_URL;
+  const dispatchConfigured = runtime === "modeljutsu-video@1"
+    ? !!process.env.MODELJUTSU_DISPATCH_URL && !!process.env.MODELJUTSU_DISPATCH_SECRET
+    : !!process.env.COMFY_DISPATCH_URL && !!process.env.COMFY_DISPATCH_SECRET;
   const blockers = gateBlockers({
     envEnabled: process.env[enabledEnv] === "true",
-    executorConfigured: dispatchConfigured && !!process.env.COMFY_DISPATCH_SECRET,
+    executorConfigured: dispatchConfigured,
     gate: { enabled: gate.enabled, allowed_user_id: gate.allowed_user_id, expires_at: gate.expires_at, remaining_runs: gate.remaining_runs, confirmed_at: gate.licence_confirmed_at },
     userId, confirmation: "licence", money, reserveCents: usdToCents(gate.reserve_usd, "ceil"),
   });

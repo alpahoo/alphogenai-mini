@@ -13,8 +13,10 @@ import time
 from pathlib import Path
 
 import modal
+from fastapi import Request
 
 REGION = os.environ.get("H3_MODAL_REGION")
+# Model Jutsu uses a dedicated Modal secret for dispatch authentication.
 if not REGION:
     raise RuntimeError("Set H3_MODAL_REGION before loading the Model Jutsu app")
 
@@ -141,6 +143,8 @@ def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, 
         proc.terminate()
 
 
+broker_secret = modal.Secret.from_name("alphagenai-modeljutsu-dispatch")
+
 @app.function(image=broker_image, secrets=[broker_secret], timeout=2100, retries=0, max_containers=1, region=REGION)
 def broker(run_id: str):
     """Private DB-backed adapter used by the SaaS dispatcher."""
@@ -184,19 +188,26 @@ def broker(run_id: str):
             db.table("comfy_assets").delete().eq("run_id", run_id).execute()
 
 
-@app.function(image=broker_image, secrets=[broker_secret], timeout=30, region=REGION)
-@modal.fastapi_endpoint(method="POST")
-def dispatch(body: dict, request: "Request"):
+from fastapi import FastAPI, HTTPException
+
+dispatch_api = FastAPI()
+
+@dispatch_api.post("/")
+async def dispatch_http(request: Request):
     import secrets
     import uuid
-    from fastapi import HTTPException
     expected = os.environ.get("COMFY_DISPATCH_SECRET", "")
+    expected = os.environ.get("MODELJUTSU_DISPATCH_SECRET", "")
     if not expected or not secrets.compare_digest(request.headers.get("x-comfy-secret", ""), expected):
         raise HTTPException(401, "Unauthorized")
+    try: body = await request.json()
+    except Exception: raise HTTPException(400, "Invalid run")
     try: run_id = str(uuid.UUID(body["run_id"]))
     except (KeyError, ValueError, TypeError): raise HTTPException(400, "Invalid run")
     broker.spawn(run_id)
     return {"accepted": True}
 
-
-from fastapi import Request  # noqa: E402
+@app.function(image=broker_image, secrets=[broker_secret], timeout=30, region=REGION)
+@modal.asgi_app(label="alphagenai-modeljutsu-dispatch")
+def dispatch():
+    return dispatch_api
