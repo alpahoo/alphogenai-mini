@@ -108,6 +108,28 @@ describe("startRunPolling", () => {
     expect(t.fetchRun.mock.calls.length).toBeLessThanOrEqual(20);
   });
 
+  it("shows the real result of a run that finished while the tab stayed hidden past the age bound", async () => {
+    const t = setup();
+    t.fetchRun.mockResolvedValueOnce({ id: "R", status: "running" }).mockResolvedValueOnce({ id: "R", status: "done" });
+    await vi.advanceTimersByTimeAsync(3_000);
+    t.setVisible(false);
+    await vi.advanceTimersByTimeAsync(130 * 60_000);
+    expect(t.stops).toEqual([]);
+    expect(t.fetchRun).toHaveBeenCalledTimes(1); // still nothing sent while hidden
+    t.setVisible(true); t.poller.wake();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.shown.at(-1)).toMatchObject({ status: "done" });
+    expect(t.stops).toEqual(["terminal"]);
+  });
+
+  it("makes one last check past the age bound, then stops", async () => {
+    const t = setup({}, { id: "R", status: "running", created_at: new Date(T0 - 60 * 60_000).toISOString() });
+    t.fetchRun.mockResolvedValue({ id: "R", status: "running" });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(t.fetchRun).toHaveBeenCalledTimes(1);
+    expect(t.stops).toEqual(["max_age"]);
+  });
+
   it("stop() (run changed or unmounted) cancels the in-flight request and applies nothing", async () => {
     let signal: AbortSignal | undefined;
     const t = setup();
