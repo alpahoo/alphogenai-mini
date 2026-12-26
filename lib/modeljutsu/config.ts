@@ -1,5 +1,17 @@
 export const MODELJUTSU_MAX_SECONDS = 5;
 export const MODELJUTSU_MAX_CHARACTERS = 1;
+export const MODELJUTSU_MAX_PROMPT = 8000;
+/** Headings the nodes require in a prompt used as is (prompt maker off); without them the run fails after the GPU has started. */
+export const MODELJUTSU_PROMPT_SECTIONS = ["subject_definitions", "summary", "retention_analysis", "detailed_description"] as const;
+
+export function missingPromptSections(prompt: string): string[] {
+  return MODELJUTSU_PROMPT_SECTIONS.filter(section => !new RegExp(`^${section}:`, "m").test(prompt));
+}
+
+/** Exactly what the runtime receives: the instruction with its options, or the full prompt untouched. */
+export function modelJutsuPromptToSend(input: ModelJutsuPlanInput): string {
+  return input.promptMaker ? buildModelJutsuPrompt(input) : input.sentence.trim();
+}
 
 export type ModelJutsuCharacter = {
   id: number;

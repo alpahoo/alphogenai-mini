@@ -1,4 +1,5 @@
 import { graphHash, type Graph, InputError } from "./template";
+import { missingPromptSections, MODELJUTSU_MAX_PROMPT } from "@/lib/modeljutsu/config";
 
 const PATH = /^[a-zA-Z0-9_-]+\/modeljutsu\/[a-f0-9-]+\.(mp4|mov|webm|png|jpg|jpeg|webp)$/i;
 type Character = { id: number; paths: string[]; bigFace?: boolean; clothing?: "video" | "reference"; accessories?: "video" | "reference" };
@@ -11,7 +12,11 @@ function ownedPath(value: unknown, owner: string): string {
 export function resolveModelJutsu(input: unknown, owner: string) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new InputError("Invalid parameters");
   const source = input as Record<string, unknown>;
-  if (typeof source.prompt !== "string" || source.prompt.trim().length < 3 || source.prompt.length > 4000) throw new InputError("Prompt must contain 3–4000 characters");
+  if (typeof source.prompt !== "string" || source.prompt.trim().length < 3 || source.prompt.length > MODELJUTSU_MAX_PROMPT) throw new InputError(`Prompt must contain 3–${MODELJUTSU_MAX_PROMPT} characters`);
+  if (source.prompt_maker === false) {
+    const missing = missingPromptSections(source.prompt);
+    if (missing.length) throw new InputError(`Without prompt maker, the prompt needs these sections: ${missing.join(", ")}`);
+  }
   const seconds = Number(source.seconds), size = Number(source.size), seed = Number(source.seed);
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 5) throw new InputError("Model Jutsu duration must be between 1 and 5 seconds");
   if (size !== 480 && size !== 768) throw new InputError("Model Jutsu size must be 480 or 768");

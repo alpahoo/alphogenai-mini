@@ -22,6 +22,11 @@ describe("Model Jutsu server binder", () => {
     expect(() => resolveModelJutsu({ ...base, seconds: 5, character_images_json: JSON.stringify([{ id: 1, paths: [path("png")] }, { id: 2, paths: [path("png")] }]) }, user)).toThrow("exactly 1");
   });
 
+  it("refuses a short prompt when prompt maker is off, before any GPU is reserved", () => {
+    expect(() => resolveModelJutsu({ prompt: "The woman is Character 1.", prompt_maker: false, seconds: 5, size: 768, seed: 22,
+      source_video_path: path("mp4"), character_images_json: JSON.stringify([{ id: 1, paths: [path("png")] }]) }, user)).toThrow("subject_definitions");
+  });
+
   it("rejects an input path that is not owned by the admin", () => {
     expect(() => resolveModelJutsu({ prompt: "Replace Character 1", seconds: 1, size: 480, seed: 1,
       source_video_path: "other/modeljutsu/a.mp4", character_images_json: JSON.stringify([{ id: 1, paths: [path("png")] }]) }, user)).toThrow();

@@ -4,21 +4,21 @@ This module is intentionally separate from ``modal_app.comfy.app``. It uses
 ComfyUI v0.50 and the Model Jutsu custom nodes; the existing H3 runtime uses a
 different ComfyUI version and must not be changed by this experiment.
 
-Manual deployment only. The model volume is mounted read-only during swaps.
+Manual deployment only, always as a module so the shared transfer code is packaged:
+    modal deploy -m modal_app.modeljutsu_app --env comfy-admin
+The model volume is mounted read-only during swaps.
 """
 from __future__ import annotations
 
 import os
 import time
-import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 
 import modal
-from fastapi import Request
+from fastapi import FastAPI, HTTPException, Request
 
 REGION = os.environ.get("H3_MODAL_REGION")
-# Model Jutsu uses a dedicated Modal secret for dispatch authentication.
 if not REGION:
     raise RuntimeError("Set H3_MODAL_REGION before loading the Model Jutsu app")
 
@@ -27,9 +27,13 @@ COMFY_DIR = "/root/ComfyUI"
 MODELS_DIR = "/models"
 COMFY_URL = "http://127.0.0.1:8188"
 MODELJUTSU_MAX_SECONDS = 5
-MODELJUTSU_MIN_REMAINING_SECONDS = 360
-MODELJUTSU_TRANSFER_MARGIN_SECONDS = 60
-MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS = 720
+# All below the SQL 15-minute deadline. A 5 s clip takes about 300 s once the GPU has started.
+MODELJUTSU_START_WINDOW_SECONDS = 180
+MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS = 540
+MODELJUTSU_TRANSFER_MARGIN_SECONDS = 75
+MODELJUTSU_COLLECT_TIMEOUT_SECONDS = MODELJUTSU_START_WINDOW_SECONDS + MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS + 20
+# Less than this left before the deadline: refuse before any GPU is requested.
+MODELJUTSU_MIN_REMAINING_SECONDS = 660
 MODELJUTSU_BROKER_TIMEOUT_SECONDS = 840
 CPU = 8
 MEMORY_GIB = 64
@@ -48,24 +52,33 @@ image = (
     )
     .pip_install("requests==2.32.5", "faster-whisper", "fastapi==0.121.1")
     .env({"HF_HOME": f"{MODELS_DIR}/hf_home", "H3_MODAL_REGION": REGION, "MODELJUTSU_RUNTIME_REGION": REGION})
+    .add_local_python_source("modal_app.comfy")
     .add_local_dir(custom_nodes, f"{COMFY_DIR}/custom_nodes/ComfyUI-ModelJutsu", ignore=["**/__pycache__/**"])
 )
-broker_image = modal.Image.debian_slim(python_version="3.12").pip_install("supabase==2.28.0", "modal==1.6.3", "fastapi==0.121.1").env({"H3_MODAL_REGION": REGION, "MODELJUTSU_RUNTIME_REGION": REGION})
-broker_secret = modal.Secret.from_name("alphogenai-comfy-broker")
+broker_image = (
+    modal.Image.debian_slim(python_version="3.12")
+    .pip_install("supabase==2.28.0", "modal==1.6.3", "fastapi==0.121.1")
+    .env({"H3_MODAL_REGION": REGION, "MODELJUTSU_RUNTIME_REGION": REGION})
+    .add_local_python_source("modal_app.comfy")
+)
+# Dispatch authentication has its own secret; H3 and MOSS keep theirs.
+dispatch_secret = modal.Secret.from_name("alphagenai-modeljutsu-dispatch")
+database_secret = modal.Secret.from_name("alphogenai-comfy-broker")
 
 
 def build_workflow(video: str, photos: list[str], sentence: str, size: int, seconds: int, seed: int,
-                   prompt_maker: bool, redraw_every_shot: bool, small_faces: bool, big_faces: list[bool]) -> dict:
+                   prompt_maker: bool, redraw_every_shot: bool) -> dict:
+    """Big face and Small Faces stay off: both need a face model that is not licensed for commercial use."""
     if not 1 <= seconds <= MODELJUTSU_MAX_SECONDS:
         raise ValueError("MODELJUTSU_SECONDS_OUT_OF_RANGE")
-    if not 1 <= len(photos) <= 9:
+    if not 1 <= len(photos) <= 2:
         raise ValueError("MODELJUTSU_REFERENCE_COUNT_OUT_OF_RANGE")
     if size not in (480, 768):
         raise ValueError("MODELJUTSU_SIZE_NOT_SUPPORTED")
     workflow = {
         "1": {"class_type": "LoadVideo", "inputs": {"file": video}},
         "5": {"class_type": "ModelJutsuCharacters", "inputs": {
-            **{f"big_face_{i}": bool(big_faces[i - 1]) if i <= len(big_faces) else True for i in range(1, 5)},
+            **{f"big_face_{i}": False for i in range(1, 5)},
         }},
         "6": {"class_type": "ModelJutsuPlan", "inputs": {
             "video": ["1", 0], "characters": ["5", 0], "writer": ["7", 0],
@@ -82,10 +95,8 @@ def build_workflow(video: str, photos: list[str], sentence: str, size: int, seco
             "plan": ["6", 0], "model": ["10", 0], "clip": ["11", 0], "vae": ["12", 0],
             "audio_vae": ["13", 0], "steps": 8, "seed": seed, "redraw_every_shot": redraw_every_shot,
         }},
-        "16": {"class_type": "SaveVideo", "inputs": {"video": ["15" if small_faces else "14", 0], "filename_prefix": "modeljutsu/swap", "format": "auto", "format.codec": "auto"}},
+        "16": {"class_type": "SaveVideo", "inputs": {"video": ["14", 0], "filename_prefix": "modeljutsu/swap", "format": "auto", "format.codec": "auto"}},
     }
-    if small_faces:
-        workflow["15"] = {"class_type": "ModelJutsuSmallFaces", "inputs": {"video": ["14", 0], "plan": ["6", 0], "model": ["10", 0], "clip": ["11", 0], "vae": ["12", 0], "audio_vae": ["13", 0], "size": str(size)}}
     for index, name in enumerate(photos, 1):
         node_id = str(20 + index)
         slot = "character 1" if index == 1 else f"character 1 - image {index}"
@@ -97,21 +108,23 @@ def build_workflow(video: str, photos: list[str], sentence: str, size: int, seco
 @app.function(
     image=image, gpu="H100", cpu=CPU, memory=MEMORY_GIB * 1024,
     volumes={MODELS_DIR: volume.with_mount_options(read_only=True)},
-    timeout=MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS, max_containers=1, scaledown_window=10, region=REGION,
+    timeout=MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS, max_containers=1, startup_timeout=120, region=REGION,
     block_network=True, restrict_modal_access=True, single_use_containers=True,
 )
-def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, size: int, seconds: int,
-         seed: int, prompt_maker: bool = True, redraw_every_shot: bool = False,
-         small_faces: bool = False, big_faces: list[bool] | None = None) -> dict:
+def swap(job: dict, start_before: float):
+    """job: files, video, photos, sentence, size, seconds, seed, prompt_maker, redraw_every_shot."""
     import subprocess
     import requests
 
     t0 = time.time()
     # Publish the cancellation handle before model loading or generation starts.
     yield {"call_id": modal.current_function_call_id()}
+    if time.time() >= start_before:
+        raise TimeoutError("EXECUTOR_START_EXPIRED")
+    from modal_app.comfy.transfer import output_frames  # Before any GPU work: a packaging error must not cost a render.
     input_dir = Path(COMFY_DIR) / "input"
     input_dir.mkdir(parents=True, exist_ok=True)
-    for name, data in files.items():
+    for name, data in job["files"].items():
         if "/" in name or "\\" in name or name in ("", ".", ".."):
             raise ValueError("INVALID_INPUT_NAME")
         input_path = input_dir / name
@@ -130,11 +143,14 @@ def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, 
                 time.sleep(1)
         else:
             raise RuntimeError("COMFY_START_TIMEOUT")
-        workflow = build_workflow(video, photos, sentence, size, seconds, seed, prompt_maker, redraw_every_shot, False, [False] * 4)
+        workflow = build_workflow(job["video"], job["photos"], job["sentence"], job["size"], job["seconds"], job["seed"],
+                                  job["prompt_maker"], job["redraw_every_shot"])
         response = requests.post(f"{COMFY_URL}/prompt", json={"prompt": workflow}, timeout=30)
         response.raise_for_status()
         prompt_id = response.json()["prompt_id"]
         while True:
+            if time.time() - t0 > MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS - 25:
+                raise TimeoutError("GPU_EXECUTION_TIMEOUT")
             if proc.poll() is not None:
                 raise RuntimeError("COMFY_STOPPED")
             history = requests.get(f"{COMFY_URL}/history/{prompt_id}", timeout=60).json().get(prompt_id)
@@ -146,33 +162,41 @@ def swap(files: dict[str, bytes], video: str, photos: list[str], sentence: str, 
         item = next(x for value in history["outputs"]["16"].values() for x in value if isinstance(x, dict) and "filename" in x)
         output = requests.get(f"{COMFY_URL}/view", params={key: item[key] for key in ("filename", "subfolder", "type")}, timeout=120)
         output.raise_for_status()
-        from modal_app.comfy.transfer import output_frames
         yield from output_frames({"mp4": output.content, "generation_seconds": round(time.time() - t0)})
     finally:
         proc.terminate()
 
 
-broker_secret = modal.Secret.from_name("alphagenai-modeljutsu-dispatch")
-database_secret = modal.Secret.from_name("alphogenai-comfy-broker")
+ERROR_MARKERS = (
+    "EXECUTION_DEADLINE_TOO_CLOSE", "EXECUTION_DEADLINE_MISSING", "EXECUTOR_START_EXPIRED", "GPU_EXECUTION_TIMEOUT",
+    "COMFY_START_FAILED", "COMFY_START_TIMEOUT", "COMFY_STOPPED", "COMFY_GENERATION_FAILED",
+    "INVALID_EXECUTOR_HANDLE", "INVALID_INPUT_NAME", "INVALID_OUTPUT", "INCOMPLETE_OUTPUT", "INVALID_DURATION",
+    "MODELJUTSU_SECONDS_OUT_OF_RANGE", "MODELJUTSU_REFERENCE_COUNT_OUT_OF_RANGE", "MODELJUTSU_SIZE_NOT_SUPPORTED",
+    "MISSING_OUTPUTS",
+)
 
-@app.function(image=broker_image, secrets=[broker_secret, database_secret], timeout=MODELJUTSU_BROKER_TIMEOUT_SECONDS, retries=0, max_containers=1, region=REGION)
+
+def error_code(error: Exception) -> str:
+    """Fixed, non-sensitive code for the run record; the message itself is never stored."""
+    code = getattr(error, "code", None)
+    if type(error).__name__ == "StreamError" and isinstance(code, str):
+        return code
+    text = str(error)
+    for marker in ERROR_MARKERS:
+        if marker in text:
+            return marker
+    if type(error).__name__ == "AuthError" or "BlobCreate" in text:
+        return "MODAL_AUTH_ERROR"
+    return type(error).__name__.upper()[:80]
+
+
+@app.function(image=broker_image, secrets=[dispatch_secret, database_secret], timeout=MODELJUTSU_BROKER_TIMEOUT_SECONDS, retries=0, max_containers=1, region=REGION)
 def broker(run_id: str):
     """Private DB-backed adapter used by the SaaS dispatcher."""
+    import asyncio
     import json
-    import os
     from supabase import create_client
-    from modal_app.comfy.transfer import receive_output
-
-    def error_code(error: Exception) -> str:
-        text = str(error)
-        if "BlobCreate" in text or "AuthError" in text or "401" in text:
-            return "MODAL_AUTH_ERROR_401"
-        if isinstance(error, TimeoutError):
-            return "EXECUTION_DEADLINE_EXCEEDED"
-        for marker in ("INVALID_OUTPUT", "INCOMPLETE_OUTPUT", "INVALID_DURATION", "EXECUTOR_START_EXPIRED"):
-            if marker in text:
-                return marker
-        return f"{type(error).__name__.upper()}"[:80]
+    from modal_app.comfy.cancellable_stream import collect_stream
 
     def deadline_seconds(row: dict) -> float:
         value = row.get("execution_deadline")
@@ -204,28 +228,15 @@ def broker(run_id: str):
                 name = f"character_{character['id']}_{index}.png"
                 files[name] = db.storage.from_("modeljutsu-inputs").download(path)
                 photos.append(name)
-        async def collect():
-            call = None
-            stream = swap.remote_gen.aio(files, video_name, photos, params["prompt"], int(params["size"]), int(params["seconds"]), int(params["seed"]), params["prompt_maker"] == "true", params["redraw_every_shot"] == "true", False, [False] * len(characters))
-            try:
-                remaining = deadline_seconds(row)
-                if remaining <= MODELJUTSU_TRANSFER_MARGIN_SECONDS:
-                    raise TimeoutError("EXECUTION_DEADLINE_TOO_CLOSE")
-                budget = min(MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS, int(remaining - MODELJUTSU_TRANSFER_MARGIN_SECONDS))
-                async with asyncio.timeout(budget):
-                    header = await anext(stream)
-                    if not isinstance(header, dict) or not str(header.get("call_id", "")).startswith("fc-"):
-                        raise ValueError("INVALID_EXECUTOR_HANDLE")
-                    call_id = header["call_id"]
-                    call = modal.FunctionCall.from_id(call_id)
-                    db.table("comfy_runs").update({"modal_call_id": call_id}).eq("id", run_id).execute()
-                    return await receive_output(stream)
-            finally:
-                if call is not None:
-                    await call.cancel.aio(terminate_containers=True)
-                await stream.aclose()
+        job = {"files": files, "video": video_name, "photos": photos, "sentence": params["prompt"],
+               "size": int(params["size"]), "seconds": int(params["seconds"]), "seed": int(params["seed"]),
+               "prompt_maker": params["prompt_maker"] == "true", "redraw_every_shot": params["redraw_every_shot"] == "true"}
 
-        result = asyncio.run(collect())
+        def save_call_id(call_id: str):
+            db.table("comfy_runs").update({"modal_call_id": call_id}).eq("id", run_id).execute()
+
+        budget = min(MODELJUTSU_COLLECT_TIMEOUT_SECONDS, deadline_seconds(row) - MODELJUTSU_TRANSFER_MARGIN_SECONDS)
+        result = asyncio.run(collect_stream(swap, job, save_call_id, MODELJUTSU_START_WINDOW_SECONDS, budget))
         raw = result.get("mp4")
         if not isinstance(raw, bytes) or len(raw) > 100 * 1024 * 1024 or raw[4:8] != b"ftyp":
             raise ValueError("INVALID_OUTPUT")
@@ -245,15 +256,12 @@ def broker(run_id: str):
             db.table("comfy_assets").delete().eq("run_id", run_id).execute()
 
 
-from fastapi import FastAPI, HTTPException
-
 dispatch_api = FastAPI()
 
 @dispatch_api.post("/")
 async def dispatch_http(request: Request):
     import secrets
     import uuid
-    expected = os.environ.get("COMFY_DISPATCH_SECRET", "")
     expected = os.environ.get("MODELJUTSU_DISPATCH_SECRET", "")
     if not expected or not secrets.compare_digest(request.headers.get("x-comfy-secret", ""), expected):
         raise HTTPException(401, "Unauthorized")
@@ -264,7 +272,7 @@ async def dispatch_http(request: Request):
     broker.spawn(run_id)
     return {"accepted": True}
 
-@app.function(image=broker_image, secrets=[broker_secret], timeout=30, region=REGION)
+@app.function(image=broker_image, secrets=[dispatch_secret], timeout=30, region=REGION)
 @modal.asgi_app(label="alphagenai-modeljutsu-dispatch")
 def dispatch():
     return dispatch_api

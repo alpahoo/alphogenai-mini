@@ -37,7 +37,7 @@ describe("Retry dispatch", () => {
     vi.stubEnv("COMFY_ADMIN_ENABLED", "true");
     expect((await post()).status).toBe(503); expect(dispatchRun).not.toHaveBeenCalled();
     vi.stubEnv("COMFY_ADMIN_ENABLED", ""); vi.stubEnv("COMFY_MOSS_ENABLED", "true");
-    expect((await post()).status).toBe(200); expect(dispatchRun).toHaveBeenCalledWith("run-1");
+    expect((await post()).status).toBe(200); expect(dispatchRun).toHaveBeenCalledWith("run-1", "moss-image@1");
   });
   it("uses the H3 switch for an H3 run, not the MOSS switch", async () => {
     vi.stubEnv("COMFY_MOSS_ENABLED", "true");
@@ -49,7 +49,7 @@ describe("Retry dispatch", () => {
     vi.stubEnv("COMFY_ADMIN_ENABLED", "true");
     await post(); await post();
     expect(dispatchRun).toHaveBeenCalledTimes(2);
-    expect(dispatchRun).toHaveBeenNthCalledWith(1, "run-1"); expect(dispatchRun).toHaveBeenNthCalledWith(2, "run-1");
+    expect(dispatchRun).toHaveBeenNthCalledWith(1, "run-1", "h3-video@1"); expect(dispatchRun).toHaveBeenNthCalledWith(2, "run-1", "h3-video@1");
     expect(rpcCalls.every(fn => fn === "expire_comfy_admin_run")).toBe(true);
     expect(rpcCalls).not.toContain("admit_comfy_admin_run"); expect(rpcCalls).not.toContain("admit_comfy_runtime_run");
   });

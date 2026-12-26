@@ -12,7 +12,9 @@ create table engines(id text primary key,name text,type text constraint engines_
 create schema storage; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
 create table storage.objects(id uuid default gen_random_uuid(),bucket_id text); alter table storage.objects enable row level security;
 grant usage on schema public,storage to anon,authenticated; grant select,insert,update,delete on storage.objects to anon,authenticated;`);
-for (const m of ["20261108_comfy_admin_h3.sql","20261109_comfy_moss_image.sql"])
+await db.exec("insert into storage.buckets values('references','references',false,10485760,array['image/png'])");
+for (const m of ["20261108_comfy_admin_h3.sql","20261109_comfy_moss_image.sql","20261110_comfy_modeljutsu.sql",
+  "20261111_modeljutsu_private_input_bucket.sql","20261226_comfy_error_codes.sql","20261227_comfy_finish_outputs_per_runtime.sql"])
   await db.exec(readFileSync(new URL(`../supabase/migrations/${m}`,import.meta.url),"utf8"));
 
 const owner="11111111-1111-4111-8111-111111111111",other="22222222-2222-4222-8222-222222222222";
@@ -74,10 +76,29 @@ await assert.rejects(finishOk(h),/MISSING_OUTPUTS/);
 await db.query("insert into comfy_assets(run_id,owner_id,role,storage_key) values($1,$2,'final','h-final')",[h,owner]);
 assert.equal(await finishOk(h),true);
 
+// Model Jutsu: raw + final, real failure code kept past the deadline, late success still refused.
+const jutsu=async key=>{const run=(await db.query("select admit_comfy_modeljutsu_run($1,$2,'Swap',$3,$4,$5) id",[owner,key,{seconds:5},graph,"a".repeat(64)])).rows[0].id;
+  assert.equal((await db.query("select claim_comfy_admin_run($1) ok",[run])).rows[0].ok,true); return run;};
+const state=async run=>(await db.query("select r.status,r.error_code,j.error_message from comfy_runs r join jobs j on j.id=r.job_id where r.id=$1",[run])).rows[0];
+await db.query("update comfy_runtime_gates set enabled=true,licence_confirmed_at=now(),allowed_user_id=$1,expires_at=now()+interval '1 hour',remaining_runs=3,budget_usd=3 where runtime='modeljutsu-video@1'",[owner]);
+const j1=await jutsu("10000000-0000-4000-8000-000000000001");
+await db.query("insert into comfy_assets(run_id,owner_id,role,storage_key) values($1,$2,'raw','j-raw')",[j1,owner]);
+await assert.rejects(finishOk(j1),/MISSING_OUTPUTS/);
+await db.query("insert into comfy_assets(run_id,owner_id,role,storage_key) values($1,$2,'final','j-final')",[j1,owner]);
+assert.equal(await finishOk(j1),true);
+const j2=await jutsu("10000000-0000-4000-8000-000000000002");
+await db.query("update comfy_runs set execution_deadline=now()-interval '1 minute' where id=$1",[j2]);
+await db.query("select finish_comfy_admin_run($1,false,'GPU_START_TIMEOUT',null)",[j2]);
+assert.deepEqual(await state(j2),{status:"failed",error_code:"GPU_START_TIMEOUT",error_message:"Generation failed"});
+const j3=await jutsu("10000000-0000-4000-8000-000000000003");
+await db.query("update comfy_runs set execution_deadline=now()-interval '1 minute' where id=$1",[j3]);
+assert.equal(await finishOk(j3),true);
+assert.deepEqual(await state(j3),{status:"failed",error_code:"TIMEOUT",error_message:"Generation failed"});
+
 // Grants: browsers cannot read gates nor call the admission function.
 await db.exec("set role authenticated;");
 await assert.rejects(db.query("select * from comfy_runtime_gates"),/permission denied/);
 await assert.rejects(db.query("select admit_comfy_runtime_run('moss-image@1','moss-image@1',$1,$2,'x','{}','{}','x')",[owner,"99999999-9999-4999-8999-999999999999"]),/permission denied/);
 await db.exec("reset role");
 await db.close();
-console.log("PASS: MOSS runtime gate closed by default, licence gate, owner-only, template/runtime match, idempotency, active-job lock, 0.20 reserve, one-output finish, claim fencing, H3 behaviour preserved, service-only grants.");
+console.log("PASS: MOSS runtime gate closed by default, licence gate, owner-only, template/runtime match, idempotency, active-job lock, 0.20 reserve, one-output finish, claim fencing, H3 behaviour preserved, Model Jutsu two outputs and failure codes, service-only grants.");
