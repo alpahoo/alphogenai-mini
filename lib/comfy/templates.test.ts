@@ -27,6 +27,10 @@ describe("MOSS-Image template binding", () => {
     expect(typeof r.params.seed).toBe("number");
   });
 
+  it("accepts a prompt of 3000 characters, not more", () => {
+    expect(moss.resolve({ prompt: "é".repeat(3000) }, owner).graph["4"].inputs.text).toHaveLength(3000);
+    expect(() => moss.resolve({ prompt: "é".repeat(3001) }, owner)).toThrow("3–3000");
+  });
   it("allows an empty negative prompt", () => {
     expect(moss.resolve({ prompt: "A lighthouse", negative_prompt: "" }, owner).graph["5"].inputs.text).toBe("");
   });
