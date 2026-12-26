@@ -35,7 +35,7 @@ export async function POST(_req:Request,{params}:{params:Promise<{id:string}>}) 
   // The switch of the run's own model: a MOSS retry must not depend on the H3 switch, nor the reverse.
   const entry=TEMPLATES[slugForTemplateVersion(run.template_version)];
   if(process.env[entry.enabledEnv]!=="true")return NextResponse.json({error:entry.runtime==="h3-video@1"?"H3 pilot is disabled":"This runtime is disabled"},{status:503});
-  try{await dispatchRun(id);return NextResponse.json({dispatched:true});}
+  try{await dispatchRun(id, run.runtime);return NextResponse.json({dispatched:true});}
   catch{return NextResponse.json({error:"Dispatch unavailable; reservation preserved"},{status:503});}
 }
 // Permanent deletion of one finished run of the signed-in administrator (files and records). Read-only toward

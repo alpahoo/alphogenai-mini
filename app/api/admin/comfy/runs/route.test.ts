@@ -23,7 +23,7 @@ describe("private admin H3 admission",()=>{
   it("submits a frozen graph and dispatches only its run id",async()=>{
     const response=await POST(request());expect(response.status).toBe(202);expect(response.headers.get("cache-control")).toContain("no-store");
     expect(rpc).toHaveBeenCalledWith("admit_comfy_admin_run",expect.objectContaining({p_user:"admin-1",p_hash:expect.stringMatching(/^[a-f0-9]{64}$/),p_graph:expect.any(Object)}));
-    expect(dispatchRun).toHaveBeenCalledWith("run-1");expect(await response.json()).toEqual({run_id:"run-1",dispatched:true});
+    expect(dispatchRun).toHaveBeenCalledWith("run-1","h3-video@1");expect(await response.json()).toEqual({run_id:"run-1",dispatched:true});
   });
   it("a repeated request with the same key goes through SQL admission with that key, which returns the same run (no second permit here)",async()=>{
     await POST(request());await POST(request());
@@ -70,7 +70,7 @@ describe("private admin MOSS admission",()=>{
     const res=await POST(mossRequest());expect(res.status).toBe(202);
     expect(rpc).toHaveBeenCalledWith("admit_comfy_runtime_run",expect.objectContaining({p_runtime:"moss-image@1",p_template:"moss-image@1",p_user:"admin-1",p_hash:expect.stringMatching(/^[a-f0-9]{64}$/)}));
     expect(rpc).not.toHaveBeenCalledWith("admit_comfy_admin_run",expect.anything());
-    expect(dispatchRun).toHaveBeenCalledWith("run-1");
+    expect(dispatchRun).toHaveBeenCalledWith("run-1","moss-image@1");
   });
   it("returns 409 and does not dispatch when the gate refuses",async()=>{rpc.mockResolvedValue({error:{message:"RUNTIME_NOT_AUTHORIZED"}});expect((await POST(mossRequest())).status).toBe(409);expect(dispatchRun).not.toHaveBeenCalled();});
   it("serves MOSS readiness from its own gate",async()=>{

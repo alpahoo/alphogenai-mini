@@ -1,0 +1,4 @@
+imageio-ffmpeg
+# Nothing here is required: without imageio-ffmpeg (and without ffmpeg) the videos are read with PyAV, which ComfyUI has.
+# Faces use insightface if it is installed, otherwise the same insightface models run with torch (facetorch.py).
+# Optional: faster-whisper puts the spoken words into the prompt, for talking and singing clips

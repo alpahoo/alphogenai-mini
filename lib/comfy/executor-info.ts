@@ -47,12 +47,18 @@ const ESTIMATES: Record<string, CostEstimate> = {
     low_usd: 0.15, high_usd: 0.30, measured: false,
     basis: "Estimate for a 5 s turbo clip (first pilot; invoice not yet reconciled).",
   },
+  "modeljutsu-video@1/H100": {
+    low_usd: 0.40, high_usd: 1.10, measured: true,
+    basis: "Measured on the internal Model Jutsu H100 test; varies with shots, resolution and Small Faces.",
+  },
 };
 
 export function executorInfo(slug: TemplateSlug, env: Record<string, string | undefined> = process.env): ExecutorInfo {
   const [runtime, gpu, source]: [string, ExecutorGpu | null, ExecutorInfo["gpu_source"]] = slug === "minimax-h3"
     ? ["h3-video@1", "H100", "executor_code"]
-    : ["moss-image@1", parseExecutorGpu(env[MOSS_GPU_ENV]), "server_config"];
+    : slug === "modeljutsu"
+      ? ["modeljutsu-video@1", "H100", "executor_code"]
+      : ["moss-image@1", parseExecutorGpu(env[MOSS_GPU_ENV]), "server_config"];
   if (!gpu) return { gpu: null, gpu_source: null, estimate: null };
   return { gpu, gpu_source: source, estimate: ESTIMATES[`${runtime}/${gpu}`] ?? null };
 }

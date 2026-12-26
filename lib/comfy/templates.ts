@@ -2,12 +2,13 @@ import mossManifest from "@/workflows/comfy/templates/moss-image/manifest.json";
 import mossT2i from "@/workflows/comfy/templates/moss-image/graph.t2i.api.json";
 import { bindManifest, type BindManifest } from "./bind";
 import { resolveTemplate, type Graph } from "./template";
+import { resolveModelJutsu } from "./modeljutsu";
 
 /**
  * Admin template registry. Each entry names its runtime, its server binder and its admission path.
  * H3 keeps its original binder and SQL admission. New runtimes use the generic runtime gate.
  */
-export type TemplateSlug = "minimax-h3" | "moss-image";
+export type TemplateSlug = "minimax-h3" | "moss-image" | "modeljutsu";
 
 export interface ResolvedRun {
   graph: Graph; hash: string; params: Record<string, string | number>;
@@ -33,6 +34,10 @@ export const TEMPLATES: Record<TemplateSlug, TemplateEntry> = {
     runtime: "moss-image@1", enabledEnv: "COMFY_MOSS_ENABLED", admission: "runtime_gate",
     resolve: input => ({ ...bindManifest(moss, { t2i: mossT2i as Graph }, input), referencePath: null }),
   },
+  "modeljutsu": {
+    runtime: "modeljutsu-video@1", enabledEnv: "COMFY_MODELJUTSU_ENABLED", admission: "runtime_gate",
+    resolve: (input, owner) => resolveModelJutsu(input, owner),
+  },
 };
 
 export function templateFor(slug: unknown): TemplateSlug | null {
@@ -41,5 +46,7 @@ export function templateFor(slug: unknown): TemplateSlug | null {
 }
 
 export function slugForTemplateVersion(version: string | null | undefined): TemplateSlug {
-  return version?.startsWith("moss-image@") ? "moss-image" : "minimax-h3";
+  if (version?.startsWith("moss-image@")) return "moss-image";
+  if (version?.startsWith("modeljutsu@")) return "modeljutsu";
+  return "minimax-h3";
 }

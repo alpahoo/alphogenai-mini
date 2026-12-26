@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Clapperboard, History, Image as ImageIcon, ListVideo, RefreshCw, Trash2 } from "lucide-react";
 import { isActive } from "@/lib/studio/status";
-import { modelForTemplateVersion } from "@/lib/studio/catalog";
+import { modelForTemplateVersion, runTitle } from "@/lib/studio/catalog";
 import { PrivateImage } from "./image-result";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "./result-stage";
@@ -78,7 +78,7 @@ export function HistoryRail({ s, layout = "row" }: { s: StudioState; layout?: "r
                   <span className="min-w-0 flex-1 space-y-1">
                     <span className="line-clamp-1 text-xs text-foreground">{String(p.prompt ?? "Untitled")}</span>
                     <span className="flex items-center gap-2"><StatusPill status={run.status} run={run} /></span>
-                    <span className="block truncate font-mono text-[10px] text-muted-foreground">{[modelForTemplateVersion(run.template_version).title, p.aspect, p.seconds && `${p.seconds}s`, p.quality, when(run.created_at)].filter(Boolean).join(" · ")}</span>
+                    <span className="block truncate font-mono text-[10px] text-muted-foreground">{[runTitle(run.template_version), p.aspect, p.seconds && `${p.seconds}s`, p.quality, when(run.created_at)].filter(Boolean).join(" · ")}</span>
                   </span>
                 </button>
                   {selecting && order > 0 && <span aria-label={`Clip ${order}`} className="pointer-events-none absolute right-2 top-2 grid h-6 w-6 place-items-center rounded-full bg-primary font-mono text-[11px] text-primary-foreground">{order}</span>}

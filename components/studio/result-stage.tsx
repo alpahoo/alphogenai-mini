@@ -5,7 +5,7 @@ import { AlertTriangle, Copy, Download, Film, Image as ImageIcon, Loader2, Play,
 import { cn } from "@/lib/utils";
 import { errorMessage, formatElapsed, isActive } from "@/lib/studio/status";
 import { financeView, stageView, type StageInput } from "@/lib/studio/stage";
-import { modelForTemplateVersion } from "@/lib/studio/catalog";
+import { isModelJutsuRun, modelForTemplateVersion } from "@/lib/studio/catalog";
 import { ImageCompare, ImageDownloads, PrivateImage } from "./image-result";
 import type { StudioAsset, StudioRun } from "./types";
 import type { StudioState } from "./use-studio";
@@ -165,7 +165,7 @@ export function ResultStage({ s }: { s: StudioState }) {
           {run.status === "done" && isImage && raw && <ImageDownloads s={s} run={run} asset={raw} />}
           {run.status === "done" && !isImage && final && <ActionButton icon={Download} label="Corrected" onClick={() => void s.download(final.id)} />}
           {run.status === "done" && !isImage && raw && <ActionButton icon={Download} label="Original" onClick={() => void s.download(raw.id)} />}
-          {run.status !== "loading" && <>
+          {run.status !== "loading" && !isModelJutsuRun(run.template_version) && <>
             <ActionButton icon={Copy} label="Reuse settings" onClick={() => s.reuse(run as StudioRun, true)} />
             <ActionButton icon={Shuffle} label="New seed" onClick={() => s.reuse(run as StudioRun, false)} />
           </>}

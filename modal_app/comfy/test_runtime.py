@@ -83,6 +83,22 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(result, {"mp4": raw, "generation_seconds": 63.5})
         asyncio.run(verify())
 
+    def test_modeljutsu_20mb_cpu_transfer_preserves_storage_sha256(self):
+        raw = b"\x00\x00\x00\x18ftyp" + (b"modeljutsu-transfer" * ((20 * 1024 * 1024 - 8) // 19 + 1))[:20 * 1024 * 1024 - 8]
+        expected_sha = hashlib.sha256(raw).hexdigest()
+        frames = list(output_frames({"mp4": raw, "generation_seconds": 1}))
+
+        async def stream():
+            for frame in frames:
+                yield frame
+
+        received = asyncio.run(receive_output(stream()))["mp4"]
+        with tempfile.TemporaryDirectory() as directory:
+            stored = Path(directory) / "modeljutsu-probe.mp4"
+            stored.write_bytes(received)
+            self.assertEqual(stored.stat().st_size, 20 * 1024 * 1024)
+            self.assertEqual(hashlib.sha256(stored.read_bytes()).hexdigest(), expected_sha)
+
     def test_incomplete_or_corrupt_stream_never_delivers_media(self):
         raw = b"\x00\x00\x00\x18ftyp" + b"x" * CHUNK_BYTES
         frames = list(output_frames({"mp4": raw, "generation_seconds": 2}))
