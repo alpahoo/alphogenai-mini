@@ -27,7 +27,7 @@ from .sweeps import add_whips, sweep_end, sweep_out, sweep_way
 from .shots import find_cuts
 from . import maker
 from .prompting import (OUTFIT_QUESTION, OUTFIT_SYSTEM, QUICK_SHOT_FRAMES, TIME_RE, camera_issues, check_prompt, describe_issues, fmt_time,
-                        insert_time, name_light, thin_shots)
+                        insert_time, loose_shots, name_light, thin_shots, LONG_SHOT)
 
 FPS = 24
 MAX_PICTURES = 9                      # H3 reference limit
@@ -255,7 +255,9 @@ TIME_SYSTEM = ("You time events in video frames. You are shown frames of one sho
 def shot_frames(source, n, shots, budget=MAX_SHOT_FRAMES):
     """Frames the prompt writer sees: about one per second of every shot (at least one per shot), at most `budget`
     in all, so it can time a camera move inside a long shot. -> [(frame_index, shot)]"""
-    want = [1 if s["end_frame"] - s["start_frame"] < 12 else max(3, math.ceil((s["end_frame"] - s["start_frame"]) / FPS))
+    # AlphoGen: two per second in a long shot, where every gesture needs its time
+    want = [1 if s["end_frame"] - s["start_frame"] < 12 else max(3, math.ceil((s["end_frame"] - s["start_frame"]) / FPS *
+                                                                              (2 if s["end_frame"] - s["start_frame"] > LONG_SHOT * FPS else 1)))
             for s in shots]
     while sum(want) > budget and max(want) > 1:
         k = want.index(max(want))
@@ -431,7 +433,7 @@ class Writer:
             prompt, errors = check_prompt(prompt, len(characters["pictures"]), shots, duration)
             if not errors and not tried and not last:           # too short: ask once more, but a short shot is never a failure
                 tried.append(1)
-                errors = thin_shots(prompt, shots)
+                errors = thin_shots(prompt, shots) + loose_shots(prompt, shots)
             return prompt, errors
         tried = []
         user = maker.shots_message(cast, shots, duration, words, wishes, QUICK_SHOT_FRAMES)

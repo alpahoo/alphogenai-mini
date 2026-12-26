@@ -8,7 +8,17 @@
 SIZES = tuple(range(22, 125, 17))       # H3 makes 17k+5 frames
 FULL = SIZES[-1]
 GUIDES = (22, 5)                        # finished frames a piece begins with, also 17k+5
+SINGLE = 243                            # AlphoGen: longest clip made in one go (10 s). H3 is trained on about 124 to 362 frames
 SHORT = 48                              # frames: only pieces with nothing but shots up to this long may be short
+
+
+def single(count, cuts=()):
+    """AlphoGen: one piece for a clip without cuts that is too long for FULL but not for SINGLE, else None. Nothing has to be joined,
+    and no mistake at the end of a first piece is carried into a second one. It needs a card with much memory."""
+    if any(0 < int(c) < count for c in cuts) or not FULL < count <= SINGLE:
+        return None
+    size = next(x for x in range(FULL + 17, SINGLE + 1, 17) if x >= count)
+    return [{"start": 0, "guide": 0, "size": size, "first": 0, "end": count}]
 
 
 def plan(count, cuts=()):
