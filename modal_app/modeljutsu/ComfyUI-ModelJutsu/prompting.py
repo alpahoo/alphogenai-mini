@@ -99,6 +99,28 @@ def thin_shots(prompt, shots):
     return out
 
 
+LONG_SHOT = 5.2                           # seconds: a longer shot may be made in several pieces
+LONG_GAP = 4.0                            # seconds of a long shot that may pass without a timed sentence
+
+
+def loose_shots(prompt, shots):
+    """AlphoGen, 26 Dec: a gesture without a time in a 10 s shot was made seconds early, together with the wall that comes into view
+    after it. In a long shot every change needs its time. -> list of messages (soft, like thin_shots)"""
+    sec, _ = split_sections(prompt)
+    _, entries = split_shots(sec.get("detailed_description", ""))
+    out = []
+    for s, (_, body) in zip(shots, entries):
+        if s["end"] - s["start"] <= LONG_SHOT:
+            continue
+        marks = [t for t, _ in split_phases(body, s["start"])] + [s["end"]]
+        gaps = [(a, b) for a, b in zip(marks, marks[1:]) if b - a > LONG_GAP]
+        if gaps:
+            out.append(f"[Shot {s['index']}] is LONG and has no timed sentence between " + " and between ".join(
+                f"{fmt_time(a)} and {fmt_time(b)}" for a, b in gaps) + ": write what each person does and what comes into view there in "
+                "sentences that start with \"At MM:SS.mmm,\", with the times of the frame captions")
+    return out
+
+
 # 15 Nov: OFF. The source person's looks in the casting clause ("long braids, white sunglasses") tell H3 WHICH person
 # to replace; scrubbing them made H3 mix up the two men in the 30 s test (Person 2's face on Person 1, an invented shot).
 SCRUB_CAST_LOOKS = False

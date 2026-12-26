@@ -27,8 +27,8 @@ COMFY_DIR = "/root/ComfyUI"
 MODELS_DIR = "/models"
 COMFY_URL = "http://127.0.0.1:8188"
 MODELJUTSU_MAX_SECONDS = 10
-# All below the SQL 30-minute deadline. A 5 s clip takes about 300 s once the GPU has started. H3 makes at most
-# 5.2 s at once, so a longer clip needs two pieces or more (one more per cut) and gets a longer limit.
+# All below the SQL 30-minute deadline. A 5 s clip takes about 300 s once the GPU has started. A longer
+# clip is one single take of up to 10 s, or pieces of up to 5.2 s when it has cuts, and gets a longer limit.
 MODELJUTSU_START_WINDOW_SECONDS = 180
 MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS = 1200
 MODELJUTSU_TRANSFER_MARGIN_SECONDS = 75
@@ -80,7 +80,7 @@ database_secret = modal.Secret.from_name("alphogenai-comfy-broker")
 
 
 def build_workflow(video: str, photos: list[str], sentence: str, size: int, seconds: int, seed: int,
-                   prompt_maker: bool, redraw_every_shot: bool) -> dict:
+                   prompt_maker: bool, redraw_every_shot: bool, single_take: bool = True) -> dict:
     """Big face and Small Faces stay off: both need a face model that is not licensed for commercial use."""
     if not 1 <= seconds <= MODELJUTSU_MAX_SECONDS:
         raise ValueError("MODELJUTSU_SECONDS_OUT_OF_RANGE")
@@ -107,6 +107,7 @@ def build_workflow(video: str, photos: list[str], sentence: str, size: int, seco
         "14": {"class_type": "ModelJutsuSwap", "inputs": {
             "plan": ["6", 0], "model": ["10", 0], "clip": ["11", 0], "vae": ["12", 0],
             "audio_vae": ["13", 0], "steps": 8, "seed": seed, "redraw_every_shot": redraw_every_shot,
+            "single_take": single_take,
         }},
         "16": {"class_type": "SaveVideo", "inputs": {"video": ["14", 0], "filename_prefix": "modeljutsu/swap", "format": "auto", "format.codec": "auto"}},
     }
@@ -118,6 +119,15 @@ def build_workflow(video: str, photos: list[str], sentence: str, size: int, seco
     return workflow
 
 
+def log_prompt(folder: Path) -> None:
+    """The text H3 was given, in the private Modal log: without it a wrong gesture cannot be explained. Never fails a render."""
+    try:
+        for path in sorted(folder.glob("prompt_*.txt")):
+            print(f"modeljutsu_prompt_begin\n{path.read_text(encoding='utf-8')}\nmodeljutsu_prompt_end", flush=True)
+    except Exception as error:
+        print(f"modeljutsu_prompt_unreadable {type(error).__name__}", flush=True)
+
+
 @app.function(
     image=image, gpu="H100", cpu=CPU, memory=MEMORY_GIB * 1024,
     volumes={MODELS_DIR: volume.with_mount_options(read_only=True)},
@@ -125,7 +135,7 @@ def build_workflow(video: str, photos: list[str], sentence: str, size: int, seco
     block_network=True, restrict_modal_access=True, single_use_containers=True,
 )
 def swap(job: dict, start_before: float):
-    """job: files, video, photos, sentence, size, seconds, seed, prompt_maker, redraw_every_shot."""
+    """job: files, video, photos, sentence, size, seconds, seed, prompt_maker, redraw_every_shot, single_take."""
     import subprocess
     import requests
 
@@ -163,7 +173,7 @@ def swap(job: dict, start_before: float):
         else:
             raise RuntimeError("COMFY_START_TIMEOUT")
         workflow = build_workflow(job["video"], job["photos"], job["sentence"], job["size"], job["seconds"], job["seed"],
-                                  job["prompt_maker"], job["redraw_every_shot"])
+                                  job["prompt_maker"], job["redraw_every_shot"], job.get("single_take", True))
         response = requests.post(f"{COMFY_URL}/prompt", json={"prompt": workflow}, timeout=30)
         response.raise_for_status()
         prompt_id = response.json()["prompt_id"]
@@ -184,6 +194,7 @@ def swap(job: dict, start_before: float):
         yield from output_frames({"mp4": output.content, "generation_seconds": round(time.time() - t0)})
     finally:
         proc.terminate()
+        log_prompt(Path(COMFY_DIR) / "output" / "modeljutsu")
 
 
 ERROR_MARKERS = (
@@ -249,7 +260,8 @@ def broker(run_id: str):
                 photos.append(name)
         job = {"files": files, "video": video_name, "photos": photos, "sentence": params["prompt"],
                "size": int(params["size"]), "seconds": int(params["seconds"]), "seed": int(params["seed"]),
-               "prompt_maker": params["prompt_maker"] == "true", "redraw_every_shot": params["redraw_every_shot"] == "true"}
+               "prompt_maker": params["prompt_maker"] == "true", "redraw_every_shot": params["redraw_every_shot"] == "true",
+               "single_take": params.get("single_take", "true") == "true"}
 
         def save_call_id(call_id: str):
             db.table("comfy_runs").update({"modal_call_id": call_id}).eq("id", run_id).execute()

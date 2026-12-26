@@ -1,8 +1,12 @@
 """Free regressions for the Model Jutsu runtime: no remote call, no GPU."""
 import asyncio
+import contextlib
 import importlib
+import io
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from modal_app.comfy.cancellable_stream import StreamError, collect_stream
@@ -11,6 +15,16 @@ from modal_app.comfy.transfer import output_frames
 with patch.dict("os.environ", {"H3_MODAL_REGION": "eu"}):
     runtime = importlib.import_module("modal_app.modeljutsu_app")
 CALL_ID = "fc-modeljutsu"
+NODES = Path(__file__).parent / "modeljutsu" / "ComfyUI-ModelJutsu"
+
+
+def node_module(name):
+    """The text and piece helpers of the nodes need no ComfyUI: loaded as a small package, without its __init__."""
+    import sys
+    import types
+    package = sys.modules.setdefault("modeljutsu_nodes", types.ModuleType("modeljutsu_nodes"))
+    package.__path__ = [str(NODES)]
+    return importlib.import_module(f"modeljutsu_nodes.{name}")
 
 
 class ModelJutsuTests(unittest.TestCase):
@@ -39,6 +53,49 @@ class ModelJutsuTests(unittest.TestCase):
         self.assertEqual(self.workflow(seconds=10)["6"]["inputs"]["seconds"], 10)
         self.assertEqual((runtime.execution_limit(5), runtime.min_remaining(5)), (540, 660))
         self.assertEqual((runtime.execution_limit(6), runtime.execution_limit(10)), (1200, 1200))
+
+    def test_single_take_covers_ten_seconds_without_cuts(self):
+        pieces = node_module("pieces")
+        self.assertEqual(pieces.single(240), [{"start": 0, "guide": 0, "size": 243, "first": 0, "end": 240}])
+        for count in range(125, 244):
+            [piece] = pieces.single(count)
+            self.assertEqual((piece["size"] - 5) % 17, 0)
+            self.assertTrue(count <= piece["size"] < count + 17)
+        self.assertIsNone(pieces.single(124))
+        self.assertIsNone(pieces.single(244))
+        self.assertIsNone(pieces.single(240, [100]))
+        self.assertEqual(len(pieces.plan(240)), 2)
+
+    def test_single_take_can_be_switched_off(self):
+        self.assertTrue(self.workflow()["14"]["inputs"]["single_take"])
+        self.assertFalse(self.workflow(single_take=False)["14"]["inputs"]["single_take"])
+
+    PROMPT = "subject_definitions:\nx\n\nsummary:\nx\n\nretention_analysis:\nx\n\ndetailed_description:\nDaylight.\n[Shot 1] {}\n\noverall_soundscape:\nx\n"
+
+    def test_a_long_shot_must_have_timed_gestures(self):
+        prompting, maker = node_module("prompting"), node_module("maker")
+        shot = {"index": 1, "start": 0.0, "end": 10.0, "start_frame": 0, "end_frame": 240}
+        untimed = "<Subject 1> stands. She raises her hand into her hair."
+        timed = "<Subject 1> stands. At 00:03.000, she turns. At 00:06.000, she raises her hand into her hair. At 00:08.500, she lowers it."
+        self.assertIn("LONG", prompting.loose_shots(self.PROMPT.format(untimed), [shot])[0])
+        self.assertEqual(prompting.loose_shots(self.PROMPT.format(timed), [shot]), [])
+        self.assertEqual(prompting.loose_shots(self.PROMPT.format(untimed), [{**shot, "end": 5.0, "end_frame": 120}]), [])
+        # With two pieces, the first one no longer hears about the later gesture.
+        first = prompting.window_prompt(self.PROMPT.format(timed), 0, 124 / 24, 122 / 24)
+        self.assertIn("she turns", first)
+        self.assertNotIn("raises her hand", first)
+        person = {"photo": {"who": "woman"}, "row": {"video_clothes": [], "video_accessories": [], "replaces": "the woman", "shots": [1]}}
+        self.assertIn(" - LONG", maker.shots_message([person], [shot], 10, "", "", 24))
+        self.assertNotIn(" - LONG", maker.shots_message([person], [{**shot, "end": 5.0}], 5, "", "", 24))
+
+    def test_the_written_prompt_is_logged_and_never_fails_a_render(self):
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:
+            (Path(folder) / "prompt_00001.txt").write_text("[Shot 1] é", encoding="utf-8")
+            (Path(folder) / "prompt_00002.txt").write_bytes(b"\xff")
+            runtime.log_prompt(Path(folder))
+            runtime.log_prompt(Path(folder) / "missing")
+        self.assertIn("[Shot 1] é", printed.getvalue())
+        self.assertIn("modeljutsu_prompt_unreadable", printed.getvalue())
 
     def test_late_start_is_refused_before_any_work(self):
         with patch("modal.current_function_call_id", return_value=CALL_ID), patch("subprocess.Popen") as popen:
