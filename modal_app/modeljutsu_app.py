@@ -40,7 +40,7 @@ image = (
         f"pip install -r {COMFY_DIR}/requirements.txt",
         f"mkdir -p {COMFY_DIR}/custom_nodes/ComfyUI-ModelJutsu",
     )
-    .pip_install("requests==2.32.5", "faster-whisper")
+    .pip_install("requests==2.32.5", "faster-whisper", "fastapi==0.121.1")
     .env({"HF_HOME": f"{MODELS_DIR}/hf_home", "H3_MODAL_REGION": REGION, "MODELJUTSU_RUNTIME_REGION": REGION})
     .add_local_dir(custom_nodes, f"{COMFY_DIR}/custom_nodes/ComfyUI-ModelJutsu", ignore=["**/__pycache__/**"])
 )
