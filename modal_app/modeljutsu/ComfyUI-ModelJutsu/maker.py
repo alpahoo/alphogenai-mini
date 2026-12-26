@@ -416,6 +416,13 @@ def fill_shots(text, shots, seen):
     return "\n".join(out)
 
 
+# AlphoGen, 27 Dec: "wet curly hair hanging over her shoulders" is the old person's hair, and works against the swap. A hand that
+# goes to "her hair" is an action and stays.
+OLD_HAIR_RE = re.compile(r"(?:,\s*|\s+with\s+)(?:(?:his|her|their)\s+)?(?:(?!and\b|with\b)[\w-]+\s+){0,3}?(?:wet|damp|dry|curly|wavy|straight|frizzy|dark|"
+                         r"brown|black|blonde?|red|grey|gray|long|short|loose|braided)\s+(?:[\w-]+\s+){0,2}?hair\b[^,.;]*", re.I)
+ONLY_TIME_RE = re.compile(r"(?:(?<=\s)|^)At \d{1,2}:\d{2}\.\d{1,3}[.,]\s*(?=At \d|\[Shot|$)", re.M)
+
+
 def read_shots(text, n_cast, shots, last=False, seen=()):
     """-> ({part: text}, errors). last: the writer has no more tries, so what can be filled in is filled in instead of stopping the run."""
     t = re.sub(r"(?m)^\s*#+\s*", "", re.sub(r"```\w*", "", (text or "").replace("\r", "").replace("**", "")))
@@ -430,6 +437,7 @@ def read_shots(text, n_cast, shots, last=False, seen=()):
         return out, errors
     out["SHOTS"] = FACE_RE.sub("", SMILE_RE.sub("holds the pose", out["SHOTS"]))
     out["SHOTS"] = HAIR_RE.sub(r"\1 \2", normalize_times(out["SHOTS"]))          # "her long hair sways": the length is the old person's
+    out["SHOTS"] = ONLY_TIME_RE.sub("", OLD_HAIR_RE.sub("", out["SHOTS"]))
     if last:
         out["SHOTS"] = re.sub(r"<(?:Picture|Image) \d+>", "the photo", out["SHOTS"])
         for p in PARTS:

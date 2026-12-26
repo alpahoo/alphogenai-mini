@@ -66,9 +66,20 @@ class ModelJutsuTests(unittest.TestCase):
         self.assertIsNone(pieces.single(240, [100]))
         self.assertEqual(len(pieces.plan(240)), 2)
 
-    def test_single_take_can_be_switched_off(self):
-        self.assertTrue(self.workflow()["14"]["inputs"]["single_take"])
-        self.assertFalse(self.workflow(single_take=False)["14"]["inputs"]["single_take"])
+    def test_single_take_is_an_explicit_choice(self):
+        self.assertFalse(self.workflow()["14"]["inputs"]["single_take"])
+        self.assertTrue(self.workflow(single_take=True)["14"]["inputs"]["single_take"])
+
+    def test_the_old_hair_and_empty_times_leave_the_text(self):
+        maker = node_module("maker")
+        shot = {"index": 1, "start": 0.0, "end": 10.0, "start_frame": 0, "end_frame": 240}
+        text = ("SETTING:\nA lot.\n\nLOOK:\nPlain.\n\nSHOTS:\n[Shot 1] <Subject 1> stands left, wet curly hair hanging over her shoulders, arms at her "
+                "sides. At 00:04.750, she turns. At 00:05.250. At 00:06.250, she raises her right hand to her forehead and hair. At 00:08.000, "
+                "she runs a hand through her hair, looking right.\n")
+        parts, errors = maker.read_shots(text, 1, [shot], False, [[1]])
+        self.assertEqual(errors, [])
+        self.assertIn("stands left, arms at her sides. At 00:04.750, she turns. At 00:06.250, she raises her right hand to her forehead and hair.", parts["SHOTS"])
+        self.assertIn("runs a hand through her hair, looking right.", parts["SHOTS"])
 
     PROMPT = "subject_definitions:\nx\n\nsummary:\nx\n\nretention_analysis:\nx\n\ndetailed_description:\nDaylight.\n[Shot 1] {}\n\noverall_soundscape:\nx\n"
 

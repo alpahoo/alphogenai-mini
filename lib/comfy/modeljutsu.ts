@@ -36,7 +36,7 @@ export function resolveModelJutsu(input: unknown, owner: string) {
     "11": { class_type: "CLIPLoader", inputs: { clip_name: "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", type: "minimax", device: "default" } },
     "12": { class_type: "VAELoader", inputs: { vae_name: "minimax_h3_video_vae_fp16.safetensors" } },
     "13": { class_type: "VAELoader", inputs: { vae_name: "minimax_h3_audio_vae_fp32.safetensors" } },
-    "14": { class_type: "ModelJutsuSwap", inputs: { plan: ["6", 0], model: ["10", 0], clip: ["11", 0], vae: ["12", 0], audio_vae: ["13", 0], steps: 8, seed, redraw_every_shot: source.redraw_every_shot === true, single_take: source.single_take !== false } },
+    "14": { class_type: "ModelJutsuSwap", inputs: { plan: ["6", 0], model: ["10", 0], clip: ["11", 0], vae: ["12", 0], audio_vae: ["13", 0], steps: 8, seed, redraw_every_shot: source.redraw_every_shot === true, single_take: source.single_take === true } },
     "16": { class_type: "SaveVideo", inputs: { video: ["14", 0], filename_prefix: "modeljutsu/swap", format: "auto", "format.codec": "auto" } },
   };
   let imageCount = 0;
@@ -54,6 +54,6 @@ export function resolveModelJutsu(input: unknown, owner: string) {
     });
     normalized.push({ ...character, paths, bigFace: false });
   }
-  const params: Record<string, string | number> = { prompt: source.prompt.trim(), seconds, size, seed, prompt_maker: source.prompt_maker === false ? "false" : "true", redraw_every_shot: source.redraw_every_shot === true ? "true" : "false", single_take: source.single_take === false ? "false" : "true", small_faces: "false", source_video_path: videoPath, character_images_json: JSON.stringify(normalized) };
+  const params: Record<string, string | number> = { prompt: source.prompt.trim(), seconds, size, seed, prompt_maker: source.prompt_maker === false ? "false" : "true", redraw_every_shot: source.redraw_every_shot === true ? "true" : "false", single_take: source.single_take === true ? "true" : "false", small_faces: "false", source_video_path: videoPath, character_images_json: JSON.stringify(normalized) };
   return { graph, hash: graphHash(graph), params, referencePath: null, variant: "swap", runtime: "modeljutsu-video@1", template: "modeljutsu@1" };
 }
