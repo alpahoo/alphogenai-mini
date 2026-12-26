@@ -21,6 +21,8 @@ on:
       - "supabase/migrations/20261111_modeljutsu_private_input_bucket.sql"
       - "supabase/migrations/20261226_comfy_error_codes.sql"
       - "supabase/migrations/20261227_comfy_finish_outputs_per_runtime.sql"
+      - "supabase/migrations/20261228_modeljutsu_admin_controls.sql"
+      - "app/api/admin/modeljutsu/**"
       - "lib/modeljutsu/**"
       - "modal_app/modeljutsu_app.py"
       - "modal_app/test_modeljutsu_app.py"

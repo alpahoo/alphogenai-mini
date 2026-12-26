@@ -26,15 +26,28 @@ COMFY_VERSION = "v0.50.0"
 COMFY_DIR = "/root/ComfyUI"
 MODELS_DIR = "/models"
 COMFY_URL = "http://127.0.0.1:8188"
-MODELJUTSU_MAX_SECONDS = 5
-# All below the SQL 15-minute deadline. A 5 s clip takes about 300 s once the GPU has started.
+MODELJUTSU_MAX_SECONDS = 10
+# All below the SQL 30-minute deadline. A 5 s clip takes about 300 s once the GPU has started. H3 makes at most
+# 5.2 s at once, so a longer clip needs two pieces or more (one more per cut) and gets a longer limit.
 MODELJUTSU_START_WINDOW_SECONDS = 180
-MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS = 540
+MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS = 1200
 MODELJUTSU_TRANSFER_MARGIN_SECONDS = 75
-MODELJUTSU_COLLECT_TIMEOUT_SECONDS = MODELJUTSU_START_WINDOW_SECONDS + MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS + 20
-# Less than this left before the deadline: refuse before any GPU is requested.
-MODELJUTSU_MIN_REMAINING_SECONDS = 660
-MODELJUTSU_BROKER_TIMEOUT_SECONDS = 840
+MODELJUTSU_BROKER_TIMEOUT_SECONDS = 1560
+
+
+def execution_limit(seconds: int) -> int:
+    return 540 if seconds <= 5 else MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS
+
+
+def collect_limit(seconds: int) -> int:
+    return MODELJUTSU_START_WINDOW_SECONDS + execution_limit(seconds) + 20
+
+
+def min_remaining(seconds: int) -> int:
+    """Less than this left before the deadline: refuse before any GPU is requested."""
+    return execution_limit(seconds) + 120
+
+
 CPU = 8
 MEMORY_GIB = 64
 
@@ -155,7 +168,7 @@ def swap(job: dict, start_before: float):
         response.raise_for_status()
         prompt_id = response.json()["prompt_id"]
         while True:
-            if time.time() - t0 > MODELJUTSU_EXECUTOR_TIMEOUT_SECONDS - 25:
+            if time.time() - t0 > execution_limit(job["seconds"]) - 25:
                 raise TimeoutError("GPU_EXECUTION_TIMEOUT")
             if proc.poll() is not None:
                 raise RuntimeError("COMFY_STOPPED")
@@ -222,7 +235,7 @@ def broker(run_id: str):
         row = db.table("comfy_runs").select("*").eq("id", run_id).single().execute().data
         params = row["params_effective"]
         remaining = deadline_seconds(row)
-        if remaining < MODELJUTSU_MIN_REMAINING_SECONDS:
+        if remaining < min_remaining(int(params["seconds"])):
             raise TimeoutError("EXECUTION_DEADLINE_TOO_CLOSE")
         characters = json.loads(params["character_images_json"])
         files: dict[str, bytes] = {}
@@ -241,7 +254,7 @@ def broker(run_id: str):
         def save_call_id(call_id: str):
             db.table("comfy_runs").update({"modal_call_id": call_id}).eq("id", run_id).execute()
 
-        budget = min(MODELJUTSU_COLLECT_TIMEOUT_SECONDS, deadline_seconds(row) - MODELJUTSU_TRANSFER_MARGIN_SECONDS)
+        budget = min(collect_limit(job["seconds"]), deadline_seconds(row) - MODELJUTSU_TRANSFER_MARGIN_SECONDS)
         result = asyncio.run(collect_stream(swap, job, save_call_id, MODELJUTSU_START_WINDOW_SECONDS, budget))
         raw = result.get("mp4")
         if not isinstance(raw, bytes) or len(raw) > 100 * 1024 * 1024 or raw[4:8] != b"ftyp":

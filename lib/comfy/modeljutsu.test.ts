@@ -5,8 +5,8 @@ const user = "11111111-1111-4111-8111-111111111111";
 const path = (extension: string) => `${user}/modeljutsu/00000000-0000-4000-8000-000000000000.${extension}`;
 
 describe("Model Jutsu server binder", () => {
-  it("creates a private graph for one character and enforces the five-second cap", () => {
-    const resolved = resolveModelJutsu({ prompt: "The woman in blue is Character 1.", seconds: 5, size: 768, seed: 22,
+  it("creates a private graph for one character and accepts ten seconds", () => {
+    const resolved = resolveModelJutsu({ prompt: "The woman in blue is Character 1.", seconds: 10, size: 768, seed: 22,
       source_video_path: path("mp4"), character_images_json: JSON.stringify([{ id: 1, paths: [path("png")], bigFace: true }]) }, user);
     expect(resolved.runtime).toBe("modeljutsu-video@1");
     expect(resolved.graph["1"].inputs.file).toBe("source.mp4");
@@ -16,9 +16,9 @@ describe("Model Jutsu server binder", () => {
     expect(resolved.params.small_faces).toBe("false");
   });
 
-  it("rejects the old ten-second and multi-character settings", () => {
+  it("rejects more than ten seconds and multi-character settings", () => {
     const base = { prompt: "Replace Character 1", size: 480, seed: 1, source_video_path: path("mp4") };
-    expect(() => resolveModelJutsu({ ...base, seconds: 10, character_images_json: JSON.stringify([{ id: 1, paths: [path("png")] }]) }, user)).toThrow("1 and 5");
+    expect(() => resolveModelJutsu({ ...base, seconds: 11, character_images_json: JSON.stringify([{ id: 1, paths: [path("png")] }]) }, user)).toThrow("1 and 10");
     expect(() => resolveModelJutsu({ ...base, seconds: 5, character_images_json: JSON.stringify([{ id: 1, paths: [path("png")] }, { id: 2, paths: [path("png")] }]) }, user)).toThrow("exactly 1");
   });
 

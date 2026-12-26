@@ -7,7 +7,7 @@ This is an isolated, admin-only integration of the tested Model Jutsu workflow.
 - Custom nodes: `modal_app/modeljutsu/ComfyUI-ModelJutsu`
 - ComfyUI: `v0.50.0`
 - GPU: H100
-- Duration guard: 1–5 seconds
+- Duration guard: 1–10 seconds
 - Resolution guard: 480 or 768
 - Dispatch endpoint: `https://alpahoo-comfy-admin--alphagenai-modeljutsu-dispatch.us-east.modal.run`
 
@@ -24,9 +24,18 @@ Before enabling it in the SaaS, the remaining activation is intentionally explic
 The Model Jutsu input bucket is `modeljutsu-inputs`; the shared `references`
 bucket remains image-only. No GPU generation is part of the repository change.
 
+## Access and spending
+
+The authorized administrator manages these on the page itself (`/api/admin/modeljutsu/access`): on/off, end date, number of
+runs or no limit, and a monthly alert. No budget blocks a run. Spending is estimated from GPU seconds
+(`MODELJUTSU_USD_PER_SECOND`); the Modal invoice stays the reference. The account, licence check, one render at a time and
+time limits (540 s up to 5 s of video, 1200 s above) are not editable there.
+
+Release order: migration `20261228_modeljutsu_admin_controls.sql`, then the engine, then the site.
+
 ## Limits, delivery and deployment
 
-- 1 character, 1 portrait plus its automatic face crop, 1–5 seconds. Big face and Small Faces are always off:
+- 1 character, 1 portrait plus its automatic face crop, 1–10 seconds. Big face and Small Faces are always off:
   they need a face model whose licence excludes commercial use.
 - Without prompt maker the text is used as is and must contain the sections `subject_definitions:`, `summary:`,
   `retention_analysis:` and `detailed_description:`; the site refuses it otherwise.
