@@ -1,5 +1,5 @@
 import { graphHash, type Graph, InputError } from "./template";
-import { missingPromptSections, MODELJUTSU_MAX_PROMPT } from "@/lib/modeljutsu/config";
+import { missingPromptSections, MODELJUTSU_MAX_PROMPT, MODELJUTSU_MAX_SECONDS } from "@/lib/modeljutsu/config";
 
 const PATH = /^[a-zA-Z0-9_-]+\/modeljutsu\/[a-f0-9-]+\.(mp4|mov|webm|png|jpg|jpeg|webp)$/i;
 type Character = { id: number; paths: string[]; bigFace?: boolean; clothing?: "video" | "reference"; accessories?: "video" | "reference" };
@@ -18,7 +18,7 @@ export function resolveModelJutsu(input: unknown, owner: string) {
     if (missing.length) throw new InputError(`Without prompt maker, the prompt needs these sections: ${missing.join(", ")}`);
   }
   const seconds = Number(source.seconds), size = Number(source.size), seed = Number(source.seed);
-  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 5) throw new InputError("Model Jutsu duration must be between 1 and 5 seconds");
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > MODELJUTSU_MAX_SECONDS) throw new InputError(`Model Jutsu duration must be between 1 and ${MODELJUTSU_MAX_SECONDS} seconds`);
   if (size !== 480 && size !== 768) throw new InputError("Model Jutsu size must be 480 or 768");
   if (!Number.isInteger(seed) || seed < 0 || seed > 2 ** 48) throw new InputError("Invalid seed");
   const videoPath = ownedPath(source.source_video_path, owner);

@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { buildModelJutsuPrompt, missingPromptSections, modelJutsuPromptToSend, normalizeModelJutsuInput } from "./config";
 
 describe("Model Jutsu configuration", () => {
-  it("hard limits the admin module to five seconds and one character", () => {
+  it("hard limits the admin module to ten seconds and one character", () => {
     const input = normalizeModelJutsuInput({
       sentence: "  Replace the woman  ", seconds: 20, size: 1080 as 480 | 768, promptMaker: true,
       redrawEveryShot: false, smallFaces: false, characters: Array.from({ length: 6 }, (_, id) => ({
         id, images: ["a.png", "b.png", "c.png"], bigFace: true, clothing: "video", accessories: "video",
       })),
     });
-    expect(input.seconds).toBe(5);
+    expect(input.seconds).toBe(10);
     expect(input.size).toBe(768);
     expect(input.characters).toHaveLength(1);
     expect(input.characters.every(character => character.images.length === 2)).toBe(true);

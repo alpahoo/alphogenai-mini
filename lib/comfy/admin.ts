@@ -43,23 +43,30 @@ export async function pilotState(userId: string) {
   return {ready,reason:ready?"Authorized GPU runs are available":blockers[0].message,blockers,manifest,allowance,reservation_usd};
 }
 
+type RuntimeGateRow = {
+  enabled: boolean; licence_confirmed_at: string | null; allowed_user_id: string | null; expires_at: string | null;
+  remaining_runs: number; budget_usd: number | string; committed_usd: number | string; reserve_usd: number | string; unlimited_runs?: boolean;
+};
+
 /** Readiness for runtimes admitted through `comfy_runtime_gates` (not the H3 pilot gate). */
 export async function runtimeGateState(userId: string, runtime: string, enabledEnv: string) {
   const db = createServiceClient();
   const {data:gate,error} = await db.from("comfy_runtime_gates")
-    .select("enabled,licence_confirmed_at,allowed_user_id,expires_at,remaining_runs,budget_usd,committed_usd,reserve_usd")
-    .eq("runtime",runtime).maybeSingle();
+    .select("enabled,licence_confirmed_at,allowed_user_id,expires_at,remaining_runs,budget_usd,committed_usd,reserve_usd" + (runtime === "modeljutsu-video@1" ? ",unlimited_runs" : ""))
+    .eq("runtime",runtime).maybeSingle<RuntimeGateRow>();
   if (error || !gate) return {ready:false, reason:"Runtime migration or licence validation is pending", blockers:[{code:"gate_missing" as const, message:"Runtime migration or licence validation is pending"}], allowance:null, licence_confirmed:false};
   const reserve = Number(gate.reserve_usd);
   // Integer cents: 0.60 - 0.40 must equal 0.20 exactly (SQL numeric is exact, JS doubles are not).
-  const money = gateMoney(gate.budget_usd, gate.committed_usd, gate.reserve_usd);
+  const budget = gateMoney(gate.budget_usd, gate.committed_usd, gate.reserve_usd);
+  // Model Jutsu follows its spending with an alert instead of a blocking budget, like its SQL admission.
+  const money = runtime === "modeljutsu-video@1" ? { ...budget, canReserve: true } : budget;
   const dispatchConfigured = runtime === "modeljutsu-video@1"
     ? !!process.env.MODELJUTSU_DISPATCH_URL && !!process.env.MODELJUTSU_DISPATCH_SECRET
     : !!process.env.COMFY_DISPATCH_URL && !!process.env.COMFY_DISPATCH_SECRET;
   const blockers = gateBlockers({
     envEnabled: process.env[enabledEnv] === "true",
     executorConfigured: dispatchConfigured,
-    gate: { enabled: gate.enabled, allowed_user_id: gate.allowed_user_id, expires_at: gate.expires_at, remaining_runs: gate.remaining_runs, confirmed_at: gate.licence_confirmed_at },
+    gate: { enabled: gate.enabled, allowed_user_id: gate.allowed_user_id, expires_at: gate.expires_at, remaining_runs: gate.unlimited_runs ? Infinity : gate.remaining_runs, confirmed_at: gate.licence_confirmed_at },
     userId, confirmation: "licence", money, reserveCents: usdToCents(gate.reserve_usd, "ceil"),
   });
   const ready = blockers.length === 0;

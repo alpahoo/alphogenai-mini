@@ -26,14 +26,19 @@ class ModelJutsuTests(unittest.TestCase):
         self.assertEqual(graph["16"]["inputs"]["video"], ["14", 0])
 
     def test_limits(self):
-        for change in ({"seconds": 6}, {"photos": []}, {"photos": ["a", "b", "c"]}, {"size": 1080}):
+        for change in ({"seconds": 11}, {"photos": []}, {"photos": ["a", "b", "c"]}, {"size": 1080}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 self.workflow(**change)
 
     def test_time_budget_fits_the_sql_deadline(self):
-        self.assertLess(runtime.MODELJUTSU_COLLECT_TIMEOUT_SECONDS + runtime.MODELJUTSU_TRANSFER_MARGIN_SECONDS,
+        self.assertLess(runtime.collect_limit(10) + runtime.MODELJUTSU_TRANSFER_MARGIN_SECONDS,
                         runtime.MODELJUTSU_BROKER_TIMEOUT_SECONDS)
-        self.assertLess(runtime.MODELJUTSU_BROKER_TIMEOUT_SECONDS, 900)
+        self.assertLess(runtime.MODELJUTSU_BROKER_TIMEOUT_SECONDS, 1800)
+
+    def test_ten_seconds_get_more_time_and_five_seconds_keep_their_limit(self):
+        self.assertEqual(self.workflow(seconds=10)["6"]["inputs"]["seconds"], 10)
+        self.assertEqual((runtime.execution_limit(5), runtime.min_remaining(5)), (540, 660))
+        self.assertEqual((runtime.execution_limit(6), runtime.execution_limit(10)), (1200, 1200))
 
     def test_late_start_is_refused_before_any_work(self):
         with patch("modal.current_function_call_id", return_value=CALL_ID), patch("subprocess.Popen") as popen:

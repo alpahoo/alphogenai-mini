@@ -46,6 +46,20 @@ export async function sendVideoReadyEmail(notification: JobNotification): Promis
 }
 
 /**
+ * Monthly spending alert for the administrator (Model Jutsu). Renders are never blocked by it.
+ */
+export async function sendSpendAlertEmail({ to, monthUsd, thresholdUsd }: { to: string; monthUsd: number; thresholdUsd: number }): Promise<void> {
+  const { error } = await getResend().emails.send({
+    from: FROM,
+    to,
+    subject: "Model Jutsu : seuil de dépenses atteint",
+    text: `Les rendus Model Jutsu ont coûté environ ${monthUsd.toFixed(2)} $ ce mois-ci, pour un seuil d'alerte de ${thresholdUsd.toFixed(2)} $.\n\n`
+      + `Montant estimé, la facture Modal fait foi. Les rendus ne sont pas bloqués.\n\nRéglages : ${APP_URL}/admin/studio/modeljutsu`,
+  });
+  if (error) throw new Error("Spend alert email refused");
+}
+
+/**
  * Send "video failed" email when job fails.
  */
 export async function sendVideoFailedEmail(notification: JobNotification): Promise<void> {

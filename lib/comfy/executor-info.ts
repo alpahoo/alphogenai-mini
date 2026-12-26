@@ -48,8 +48,8 @@ const ESTIMATES: Record<string, CostEstimate> = {
     basis: "Estimate for a 5 s turbo clip (first pilot; invoice not yet reconciled).",
   },
   "modeljutsu-video@1/H100": {
-    low_usd: 0.40, high_usd: 1.10, measured: true,
-    basis: "Measured on the internal Model Jutsu H100 test; varies with shots, resolution and Small Faces.",
+    low_usd: 0.40, high_usd: 3.10, measured: false,
+    basis: "$0.40 to $0.70 measured for 5 s (26 Dec 2026). 10 s not measured yet; $3.10 is the 20-minute time limit.",
   },
 };
 

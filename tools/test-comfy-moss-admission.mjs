@@ -14,7 +14,7 @@ create table storage.objects(id uuid default gen_random_uuid(),bucket_id text); 
 grant usage on schema public,storage to anon,authenticated; grant select,insert,update,delete on storage.objects to anon,authenticated;`);
 await db.exec("insert into storage.buckets values('references','references',false,10485760,array['image/png'])");
 for (const m of ["20261108_comfy_admin_h3.sql","20261109_comfy_moss_image.sql","20261110_comfy_modeljutsu.sql",
-  "20261111_modeljutsu_private_input_bucket.sql","20261226_comfy_error_codes.sql","20261227_comfy_finish_outputs_per_runtime.sql"])
+  "20261111_modeljutsu_private_input_bucket.sql","20261226_comfy_error_codes.sql","20261227_comfy_finish_outputs_per_runtime.sql","20261228_modeljutsu_admin_controls.sql"])
   await db.exec(readFileSync(new URL(`../supabase/migrations/${m}`,import.meta.url),"utf8"));
 
 const owner="11111111-1111-4111-8111-111111111111",other="22222222-2222-4222-8222-222222222222";
@@ -95,10 +95,31 @@ await db.query("update comfy_runs set execution_deadline=now()-interval '1 minut
 assert.equal(await finishOk(j3),true);
 assert.deepEqual(await state(j3),{status:"failed",error_code:"TIMEOUT",error_message:"Generation failed"});
 
+// Model Jutsu settings: 30-minute deadline, no blocking budget, runs left or unlimited, on/off and end date still apply.
+assert.equal((await db.query("select (execution_deadline-created_at)=interval '30 minutes' ok from comfy_runs where id=$1",[j1])).rows[0].ok,true);
+const gateNow=async()=>(await db.query("select remaining_runs,monthly_alert_usd::text alert from comfy_runtime_gates where runtime='modeljutsu-video@1'")).rows[0];
+assert.deepEqual(await gateNow(),{remaining_runs:0,alert:"50"});
+await assert.rejects(jutsu("10000000-0000-4000-8000-000000000004"),/RUNTIME_NOT_AUTHORIZED/);
+await db.query("update comfy_runtime_gates set unlimited_runs=true,budget_usd=0 where runtime='modeljutsu-video@1'");
+const j5=await jutsu("10000000-0000-4000-8000-000000000005");
+assert.equal((await gateNow()).remaining_runs,0);
+await assert.rejects(jutsu("10000000-0000-4000-8000-000000000006"),/ACTIVE_JOB/);
+// Usage: GPU seconds only; a stuck run is capped at 20 minutes; a run without a GPU call is free.
+await db.query("update comfy_runs set generation_seconds=273,modal_call_id='a' where id=$1",[j1]);
+await db.query("update comfy_runs set created_at=now()-interval '3 hours',modal_call_id='b' where id=$1",[j5]);
+const usage=(await db.query("select modeljutsu_usage($1) u",[owner])).rows[0].u;
+assert.equal(usage.running,1);
+if(new Date().getUTCDate()>1 && new Date().getUTCDate()<28) assert.deepEqual([Number(usage.month_seconds),usage.month_runs],[1473,2]);
+assert.equal(Number((await db.query("select modeljutsu_usage($1) u",[other])).rows[0].u.month_seconds),0);
+await db.query("select finish_comfy_admin_run($1,false,'TIMEOUT',null)",[j5]);
+await db.query("update comfy_runtime_gates set expires_at=now()-interval '1 second' where runtime='modeljutsu-video@1'");
+await assert.rejects(jutsu("10000000-0000-4000-8000-000000000007"),/RUNTIME_NOT_AUTHORIZED/);
+
 // Grants: browsers cannot read gates nor call the admission function.
 await db.exec("set role authenticated;");
 await assert.rejects(db.query("select * from comfy_runtime_gates"),/permission denied/);
 await assert.rejects(db.query("select admit_comfy_runtime_run('moss-image@1','moss-image@1',$1,$2,'x','{}','{}','x')",[owner,"99999999-9999-4999-8999-999999999999"]),/permission denied/);
+await assert.rejects(db.query("select modeljutsu_usage($1)",[owner]),/permission denied/);
 await db.exec("reset role");
 await db.close();
-console.log("PASS: MOSS runtime gate closed by default, licence gate, owner-only, template/runtime match, idempotency, active-job lock, 0.20 reserve, one-output finish, claim fencing, H3 behaviour preserved, Model Jutsu two outputs and failure codes, service-only grants.");
+console.log("PASS: MOSS runtime gate closed by default, licence gate, owner-only, template/runtime match, idempotency, active-job lock, 0.20 reserve, one-output finish, claim fencing, H3 behaviour preserved, Model Jutsu two outputs, failure codes, unlimited runs and usage, service-only grants.");
