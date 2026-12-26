@@ -27,6 +27,14 @@ def isolated_worker(job: dict, start_before: float):
     from modal_app.comfy.transfer import output_frames
     if hashlib.sha256(job["files"]["source.mp4"]).hexdigest() != job["sha256"]:
         raise ValueError("INVALID_INPUT_NAME")
+    import subprocess
+    from modal_app.comfy.source_video import shown_size, upscale_if_small, upscaled_size
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=480x832:r=24:d=5", "/tmp/small.mp4"], check=True)
+    started = time.time()
+    upscale_if_small("/tmp/small.mp4", "/tmp/large.mp4", 5)
+    if shown_size("/tmp/large.mp4") != upscaled_size(480, 832):
+        raise ValueError("SOURCE_VIDEO_UNREADABLE")
+    print("source_enlarged", shown_size("/tmp/large.mp4"), f"{time.time() - started:.1f}s", flush=True)
     raw = b"\x00\x00\x00\x18ftyp" + random.Random(22).randbytes(OUTPUT_BYTES - 8)
     yield from output_frames({"mp4": raw, "generation_seconds": 1})
 

@@ -129,6 +129,12 @@ def swap(job: dict, start_before: float):
             raise ValueError("INVALID_INPUT_NAME")
         input_path = input_dir / name
         input_path.write_bytes(data)
+    if job["size"] == 768:  # Before ComfyUI starts: an unreadable clip must not cost a model load.
+        from modal_app.comfy.source_video import upscale_if_small
+        enlarged = upscale_if_small(str(input_dir / job["video"]), str(input_dir / "source_enlarged.mp4"), job["seconds"])
+        if enlarged:
+            print(f"source_enlarged {enlarged[0]}x{enlarged[1]}")
+            job["video"] = "source_enlarged.mp4"
     config = Path("/root/modeljutsu_paths.yaml")
     config.write_text("lab:\n  base_path: /models\n  diffusion_models: diffusion_models\n  text_encoders: text_encoders\n  vae: vae\n  loras: loras\n  background_removal: background_removal\n", encoding="utf-8")
     proc = subprocess.Popen(["python", "main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch", "--extra-model-paths-config", str(config)], cwd=COMFY_DIR)
@@ -172,7 +178,7 @@ ERROR_MARKERS = (
     "COMFY_START_FAILED", "COMFY_START_TIMEOUT", "COMFY_STOPPED", "COMFY_GENERATION_FAILED",
     "INVALID_EXECUTOR_HANDLE", "INVALID_INPUT_NAME", "INVALID_OUTPUT", "INCOMPLETE_OUTPUT", "INVALID_DURATION",
     "MODELJUTSU_SECONDS_OUT_OF_RANGE", "MODELJUTSU_REFERENCE_COUNT_OUT_OF_RANGE", "MODELJUTSU_SIZE_NOT_SUPPORTED",
-    "MISSING_OUTPUTS",
+    "MISSING_OUTPUTS", "SOURCE_VIDEO_UNREADABLE",
 )
 
 

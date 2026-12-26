@@ -58,6 +58,15 @@ export function modelForTemplateVersion(version: string | null | undefined): Stu
   return STUDIO_MODELS.find(m => m.slug === slug && m.manifest) ?? STUDIO_MODELS[0];
 }
 
+/** Model Jutsu runs are listed in the Studio but created on their own page: the Studio form cannot reproduce them. */
+export function isModelJutsuRun(version: string | null | undefined): boolean {
+  return version?.split("@")[0] === "modeljutsu";
+}
+
+export function runTitle(version: string | null | undefined): string {
+  return isModelJutsuRun(version) ? "Model Jutsu · MiniMax H3" : modelForTemplateVersion(version).title;
+}
+
 export function modelsFor(kind: OutputKind): StudioModel[] {
   return STUDIO_MODELS.filter(m => m.kind === kind);
 }

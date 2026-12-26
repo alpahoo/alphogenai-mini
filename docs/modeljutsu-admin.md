@@ -9,7 +9,7 @@ This is an isolated, admin-only integration of the tested Model Jutsu workflow.
 - GPU: H100
 - Duration guard: 1–5 seconds
 - Resolution guard: 480 or 768
-- Dispatch endpoint: `https://alpahoo-comfy-admin--alphogenai-modeljutsu-dispatch.us-east.modal.run`
+- Dispatch endpoint: `https://alpahoo-comfy-admin--alphagenai-modeljutsu-dispatch.us-east.modal.run`
 
 The runtime is deliberately not imported by the existing `alphogenai-comfy`
 application. It uses the filtered `alphogenai-comfy-models` volume read-only
@@ -30,6 +30,8 @@ bucket remains image-only. No GPU generation is part of the repository change.
   they need a face model whose licence excludes commercial use.
 - Without prompt maker the text is used as is and must contain the sections `subject_definitions:`, `summary:`,
   `retention_analysis:` and `detailed_description:`; the site refuses it otherwise.
+- At size 768, a clip under 80% of the 1-megapixel budget (for example 480x832) is enlarged before the render: the
+  nodes never scale up by themselves.
 - Source videos go straight to the private `modeljutsu-inputs` bucket through a one-time link.
 - Deploy as a module so the shared delivery code is packaged:
   `modal deploy --env comfy-admin -m modal_app.modeljutsu_app`
