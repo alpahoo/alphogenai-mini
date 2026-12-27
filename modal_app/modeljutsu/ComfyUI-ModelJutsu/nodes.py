@@ -182,17 +182,15 @@ class ModelJutsuSwap(io.ComfyNode):
                     io.Int.Input("seed", default=22, min=0, max=2**32 - 1, advanced=True),
                     io.Boolean.Input("redraw_every_shot", display_name="redraw every shot", default=False, label_on="on", label_off="off", optional=True,
                                      tooltip="Off: shots with nobody to swap stay the original video (faster). "
-                                             "On: every shot is made again, so a small input video looks as sharp everywhere."),
-                    io.Boolean.Input("single_take", display_name="single take", default=False, label_on="on", label_off="off", optional=True,
-                                     tooltip="On: a clip of up to 10 s without cuts is made in one go instead of 5 s pieces (needs much VRAM).")],
+                                             "On: every shot is made again, so a small input video looks as sharp everywhere.")],
             outputs=[io.Video.Output(display_name="video")],
             hidden=[io.Hidden.prompt, io.Hidden.unique_id])
 
     @classmethod
-    def execute(cls, plan, model, clip, vae, audio_vae, steps, seed, redraw_every_shot=False, single_take=False) -> io.NodeOutput:
+    def execute(cls, plan, model, clip, vae, audio_vae, steps, seed, redraw_every_shot=False) -> io.NodeOutput:
         source, audio = plan["source"].frames, plan["source"].audio
         n, h, w = source.shape[:3]
-        todo = (pieces.single(n, plan["cuts"]) if single_take else None) or pieces.plan(n, plan["cuts"])
+        todo = pieces.plan(n, plan["cuts"])
         folder = os.path.join(folder_paths.get_user_directory(), "modeljutsu_pieces")
         os.makedirs(folder, exist_ok=True)
         for f in os.listdir(folder):
