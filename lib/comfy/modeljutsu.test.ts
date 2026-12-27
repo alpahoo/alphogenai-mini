@@ -13,7 +13,6 @@ describe("Model Jutsu server binder", () => {
     expect(resolved.graph["20"].inputs.image).toBe("character_1_1.png");
     expect(resolved.graph["5"].inputs.big_face_1).toBe(false);
     expect(resolved.params.redraw_every_shot).toBe("false");
-    expect([resolved.params.single_take, resolved.graph["14"].inputs.single_take]).toEqual(["false", false]);
     expect(resolved.params.small_faces).toBe("false");
   });
 

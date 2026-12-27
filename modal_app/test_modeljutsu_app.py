@@ -66,9 +66,10 @@ class ModelJutsuTests(unittest.TestCase):
         self.assertIsNone(pieces.single(240, [100]))
         self.assertEqual(len(pieces.plan(240)), 2)
 
-    def test_single_take_is_an_explicit_choice(self):
-        self.assertFalse(self.workflow()["14"]["inputs"]["single_take"])
-        self.assertTrue(self.workflow(single_take=True)["14"]["inputs"]["single_take"])
+    def test_single_take_is_never_used(self):
+        self.assertIs(self.workflow(seconds=10)["14"]["inputs"]["single_take"], False)
+        source = Path(runtime.__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count("single_take"), 1)  # No value from the site can switch it on.
 
     def test_the_old_hair_and_empty_times_leave_the_text(self):
         maker = node_module("maker")
