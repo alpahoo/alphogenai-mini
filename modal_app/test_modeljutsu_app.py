@@ -82,6 +82,16 @@ class ModelJutsuTests(unittest.TestCase):
         self.assertIn("stands left, arms at her sides. At 00:04.750, she turns. At 00:06.250, she raises her right hand to her forehead and hair.", parts["SHOTS"])
         self.assertIn("runs a hand through her hair, looking right.", parts["SHOTS"])
 
+    def test_gestures_and_words_about_hair_stay(self):
+        clean = node_module("maker").drop_old_hair
+        for text in ("At 00:06.000, she brushes damp hair away from her eyes.", "<d>I like women with long hair</d>",
+                     "She turns left, touches her long hair, then stops.", "She plays with her wet hair and looks left.",
+                     "She stops, her wet hair moves in the wind.", "She walks with wet hair and a red top."):
+            self.assertEqual(clean(text), text)
+        self.assertEqual(clean("She lifts the cup, long hair falling on her back while she turns."), "She lifts the cup while she turns.")
+        self.assertEqual(clean("She turns with wet hair hanging over her neck and shoulders and lifts her arm."), "She turns and lifts her arm.")
+        self.assertEqual(clean("She walks, with long, dark hair, to the wall."), "She walks, to the wall.")
+
     PROMPT = "subject_definitions:\nx\n\nsummary:\nx\n\nretention_analysis:\nx\n\ndetailed_description:\nDaylight.\n[Shot 1] {}\n\noverall_soundscape:\nx\n"
 
     def test_a_long_shot_must_have_timed_gestures(self):
