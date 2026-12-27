@@ -14,7 +14,8 @@ SHORT = 48                              # frames: only pieces with nothing but s
 
 def single(count, cuts=()):
     """AlphoGen: one piece for a clip without cuts that is too long for FULL but not for SINGLE, else None. Nothing has to be joined,
-    and no mistake at the end of a first piece is carried into a second one. It needs a card with much memory."""
+    and no mistake at the end of a first piece is carried into a second one. It needs a card with much memory.
+    27 Dec: two 10 s takes followed the motion but kept the source person in every frame. AlphoGen never switches this on."""
     if any(0 < int(c) < count for c in cuts) or not FULL < count <= SINGLE:
         return None
     size = next(x for x in range(FULL + 17, SINGLE + 1, 17) if x >= count)

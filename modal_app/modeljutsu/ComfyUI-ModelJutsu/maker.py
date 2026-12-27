@@ -416,6 +416,35 @@ def fill_shots(text, shots, seen):
     return "\n".join(out)
 
 
+# AlphoGen, 27 Dec: "with wet curly hair hanging over her shoulders" describes the old person and works against the swap. Only such a
+# description goes: a gesture on the hair, what follows the description and spoken words (<d>...</d>) stay.
+_HAIR_LOOK = r"(?:very\s+)?(?:wet|damp|dry|curly|wavy|straight|frizzy|dark|light|brown|black|blonde?|red|grey|gray|long|short|loose|braided|shoulder-length)"
+_HAIR_STATE = r"(?:hanging|falling|flowing|resting|draped|spread|lying|tied|pulled|swept|clinging|down|over|on|around|in|behind)"
+OLD_HAIR_RE = re.compile(r"(?P<lead>,\s*|\s+with\s+)(?P<whose>(?:his|her|their)\s+)?" + _HAIR_LOOK + r"(?:(?:\s*,\s*|\s+and\s+|\s+)" + _HAIR_LOOK + r")*\s+hair\b"
+                         r"(?P<state>\s+" + _HAIR_STATE + r"\b(?:(?!\s+(?:and|while|as|then|before|after|when)\b)[^,.;<])*"
+                         r"(?:\s+and\s+(?:(?:his|her|their)\s+)?(?:shoulders?|neck|back|chest)\b)?)?", re.I)
+HAIR_TOUCH_RE = re.compile(r"\b(?:play|toy|fiddl|fidget|twirl)\w*$", re.I)
+
+
+def drop_old_hair(text):
+    def clean(part):
+        def one(m):
+            after = part[m.end():]
+            if m["lead"].strip().lower() == "with":
+                if HAIR_TOUCH_RE.search(part[:m.start()]) or (m["whose"] and not m["state"]):
+                    return m[0]                                                  # "plays with her wet hair"
+            elif not m["state"] and not re.match(r"\s*[,.;]", after):
+                return m[0]                                                      # ", her wet hair moves"
+            if re.match(r"\s+and\s+(?:an?|the|his|her|their)\b", after):
+                return m[0]                                                      # "with wet hair and a red top"
+            return ""
+        return re.sub(r",\s*,", ",", OLD_HAIR_RE.sub(one, part))
+    return "".join(p if p.startswith("<d>") else clean(p) for p in re.split(r"(<d>.*?</d>)", text, flags=re.S))
+
+
+ONLY_TIME_RE = re.compile(r"(?:(?<=\s)|^)At \d{1,2}:\d{2}\.\d{1,3}[.,]\s*(?=At \d|\[Shot|$)", re.M)
+
+
 def read_shots(text, n_cast, shots, last=False, seen=()):
     """-> ({part: text}, errors). last: the writer has no more tries, so what can be filled in is filled in instead of stopping the run."""
     t = re.sub(r"(?m)^\s*#+\s*", "", re.sub(r"```\w*", "", (text or "").replace("\r", "").replace("**", "")))
@@ -430,6 +459,7 @@ def read_shots(text, n_cast, shots, last=False, seen=()):
         return out, errors
     out["SHOTS"] = FACE_RE.sub("", SMILE_RE.sub("holds the pose", out["SHOTS"]))
     out["SHOTS"] = HAIR_RE.sub(r"\1 \2", normalize_times(out["SHOTS"]))          # "her long hair sways": the length is the old person's
+    out["SHOTS"] = ONLY_TIME_RE.sub("", drop_old_hair(out["SHOTS"]))
     if last:
         out["SHOTS"] = re.sub(r"<(?:Picture|Image) \d+>", "the photo", out["SHOTS"])
         for p in PARTS:

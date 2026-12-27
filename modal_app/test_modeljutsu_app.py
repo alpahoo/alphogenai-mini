@@ -66,9 +66,31 @@ class ModelJutsuTests(unittest.TestCase):
         self.assertIsNone(pieces.single(240, [100]))
         self.assertEqual(len(pieces.plan(240)), 2)
 
-    def test_single_take_can_be_switched_off(self):
-        self.assertTrue(self.workflow()["14"]["inputs"]["single_take"])
-        self.assertFalse(self.workflow(single_take=False)["14"]["inputs"]["single_take"])
+    def test_single_take_is_never_used(self):
+        self.assertIs(self.workflow(seconds=10)["14"]["inputs"]["single_take"], False)
+        source = Path(runtime.__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count("single_take"), 1)  # No value from the site can switch it on.
+
+    def test_the_old_hair_and_empty_times_leave_the_text(self):
+        maker = node_module("maker")
+        shot = {"index": 1, "start": 0.0, "end": 10.0, "start_frame": 0, "end_frame": 240}
+        text = ("SETTING:\nA lot.\n\nLOOK:\nPlain.\n\nSHOTS:\n[Shot 1] <Subject 1> stands left, wet curly hair hanging over her shoulders, arms at her "
+                "sides. At 00:04.750, she turns. At 00:05.250. At 00:06.250, she raises her right hand to her forehead and hair. At 00:08.000, "
+                "she runs a hand through her hair, looking right.\n")
+        parts, errors = maker.read_shots(text, 1, [shot], False, [[1]])
+        self.assertEqual(errors, [])
+        self.assertIn("stands left, arms at her sides. At 00:04.750, she turns. At 00:06.250, she raises her right hand to her forehead and hair.", parts["SHOTS"])
+        self.assertIn("runs a hand through her hair, looking right.", parts["SHOTS"])
+
+    def test_gestures_and_words_about_hair_stay(self):
+        clean = node_module("maker").drop_old_hair
+        for text in ("At 00:06.000, she brushes damp hair away from her eyes.", "<d>I like women with long hair</d>",
+                     "She turns left, touches her long hair, then stops.", "She plays with her wet hair and looks left.",
+                     "She stops, her wet hair moves in the wind.", "She walks with wet hair and a red top."):
+            self.assertEqual(clean(text), text)
+        self.assertEqual(clean("She lifts the cup, long hair falling on her back while she turns."), "She lifts the cup while she turns.")
+        self.assertEqual(clean("She turns with wet hair hanging over her neck and shoulders and lifts her arm."), "She turns and lifts her arm.")
+        self.assertEqual(clean("She walks, with long, dark hair, to the wall."), "She walks, to the wall.")
 
     PROMPT = "subject_definitions:\nx\n\nsummary:\nx\n\nretention_analysis:\nx\n\ndetailed_description:\nDaylight.\n[Shot 1] {}\n\noverall_soundscape:\nx\n"
 
