@@ -54,61 +54,16 @@ class ModelJutsuTests(unittest.TestCase):
         self.assertEqual((runtime.execution_limit(5), runtime.min_remaining(5)), (540, 660))
         self.assertEqual((runtime.execution_limit(6), runtime.execution_limit(10)), (1200, 1200))
 
-    def test_single_take_covers_ten_seconds_without_cuts(self):
-        pieces = node_module("pieces")
-        self.assertEqual(pieces.single(240), [{"start": 0, "guide": 0, "size": 243, "first": 0, "end": 240}])
-        for count in range(125, 244):
-            [piece] = pieces.single(count)
-            self.assertEqual((piece["size"] - 5) % 17, 0)
-            self.assertTrue(count <= piece["size"] < count + 17)
-        self.assertIsNone(pieces.single(124))
-        self.assertIsNone(pieces.single(244))
-        self.assertIsNone(pieces.single(240, [100]))
-        self.assertEqual(len(pieces.plan(240)), 2)
+    def test_ten_seconds_are_made_in_two_pieces(self):
+        self.assertEqual([(p["first"], p["end"]) for p in node_module("pieces").plan(240)], [(0, 122), (122, 240)])
+        self.assertNotIn("single_take", self.workflow(seconds=10)["14"]["inputs"])
 
-    def test_single_take_is_never_used(self):
-        self.assertIs(self.workflow(seconds=10)["14"]["inputs"]["single_take"], False)
-        source = Path(runtime.__file__).read_text(encoding="utf-8")
-        self.assertEqual(source.count("single_take"), 1)  # No value from the site can switch it on.
-
-    def test_the_old_hair_and_empty_times_leave_the_text(self):
+    def test_a_long_shot_gets_the_same_instructions_as_a_short_one(self):
+        # 27 Dec: the three 10 s renders with a time on every gesture kept the source person.
         maker = node_module("maker")
-        shot = {"index": 1, "start": 0.0, "end": 10.0, "start_frame": 0, "end_frame": 240}
-        text = ("SETTING:\nA lot.\n\nLOOK:\nPlain.\n\nSHOTS:\n[Shot 1] <Subject 1> stands left, wet curly hair hanging over her shoulders, arms at her "
-                "sides. At 00:04.750, she turns. At 00:05.250. At 00:06.250, she raises her right hand to her forehead and hair. At 00:08.000, "
-                "she runs a hand through her hair, looking right.\n")
-        parts, errors = maker.read_shots(text, 1, [shot], False, [[1]])
-        self.assertEqual(errors, [])
-        self.assertIn("stands left, arms at her sides. At 00:04.750, she turns. At 00:06.250, she raises her right hand to her forehead and hair.", parts["SHOTS"])
-        self.assertIn("runs a hand through her hair, looking right.", parts["SHOTS"])
-
-    def test_gestures_and_words_about_hair_stay(self):
-        clean = node_module("maker").drop_old_hair
-        for text in ("At 00:06.000, she brushes damp hair away from her eyes.", "<d>I like women with long hair</d>",
-                     "She turns left, touches her long hair, then stops.", "She plays with her wet hair and looks left.",
-                     "She stops, her wet hair moves in the wind.", "She walks with wet hair and a red top."):
-            self.assertEqual(clean(text), text)
-        self.assertEqual(clean("She lifts the cup, long hair falling on her back while she turns."), "She lifts the cup while she turns.")
-        self.assertEqual(clean("She turns with wet hair hanging over her neck and shoulders and lifts her arm."), "She turns and lifts her arm.")
-        self.assertEqual(clean("She walks, with long, dark hair, to the wall."), "She walks, to the wall.")
-
-    PROMPT = "subject_definitions:\nx\n\nsummary:\nx\n\nretention_analysis:\nx\n\ndetailed_description:\nDaylight.\n[Shot 1] {}\n\noverall_soundscape:\nx\n"
-
-    def test_a_long_shot_must_have_timed_gestures(self):
-        prompting, maker = node_module("prompting"), node_module("maker")
-        shot = {"index": 1, "start": 0.0, "end": 10.0, "start_frame": 0, "end_frame": 240}
-        untimed = "<Subject 1> stands. She raises her hand into her hair."
-        timed = "<Subject 1> stands. At 00:03.000, she turns. At 00:06.000, she raises her hand into her hair. At 00:08.500, she lowers it."
-        self.assertIn("LONG", prompting.loose_shots(self.PROMPT.format(untimed), [shot])[0])
-        self.assertEqual(prompting.loose_shots(self.PROMPT.format(timed), [shot]), [])
-        self.assertEqual(prompting.loose_shots(self.PROMPT.format(untimed), [{**shot, "end": 5.0, "end_frame": 120}]), [])
-        # With two pieces, the first one no longer hears about the later gesture.
-        first = prompting.window_prompt(self.PROMPT.format(timed), 0, 124 / 24, 122 / 24)
-        self.assertIn("she turns", first)
-        self.assertNotIn("raises her hand", first)
         person = {"photo": {"who": "woman"}, "row": {"video_clothes": [], "video_accessories": [], "replaces": "the woman", "shots": [1]}}
-        self.assertIn(" - LONG", maker.shots_message([person], [shot], 10, "", "", 24))
-        self.assertNotIn(" - LONG", maker.shots_message([person], [{**shot, "end": 5.0}], 5, "", "", 24))
+        shot = {"index": 1, "start": 0.0, "end": 10.0, "start_frame": 0, "end_frame": 240}
+        self.assertNotIn("LONG", maker.shots_message([person], [shot], 10, "", "", 24) + maker.SHOTS_SYSTEM)
 
     def test_the_written_prompt_is_logged_and_never_fails_a_render(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as printed:

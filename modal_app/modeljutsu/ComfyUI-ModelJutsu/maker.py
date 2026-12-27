@@ -7,7 +7,7 @@
    shot says once what each new person looks like. H3 copies what it reads, so each person has one look and one set of clothes."""
 import re
 
-from .prompting import LONG_SHOT, TIME_RE, _D_RE, _secs, away, fmt_time, join_sections, normalize_times, sentences, split_shots, voices
+from .prompting import TIME_RE, _D_RE, _secs, away, fmt_time, join_sections, normalize_times, sentences, split_shots, voices
 
 # ---------------------------------------------------------------- 1. the photo
 
@@ -223,7 +223,7 @@ One entry per shot, in order. "[Shot 1]" has no time; every later one is "[Shot 
 - who is in frame, by label, and where: left, centre, right, foreground, background
 - what each of them does: pose, movement of the body, arms and hands, the way they face, things they hold or touch
 - what is behind them, and the light on them
-Aim for 70 to 150 words per shot. A shot marked QUICK gets 15 to 40 words. A shot marked LONG gets 120 to 220 words.
+Aim for 70 to 150 words per shot. A shot marked QUICK gets 15 to 40 words.
 
 BARE SKIN:
 A checklist. One line per shot and person of THE PEOPLE who can be seen in it, with yes or no for every part:
@@ -240,7 +240,6 @@ RULES
 - Call a person from THE PEOPLE only by their label and he, she or they as given there. In every shot where they can be seen, name the label first as somebody who does something: "<Subject 1> stands on the left and ...". Outside BARE SKIN, never write a word about their hair, face, skin, age, clothes, glasses, hat or jewellery. What they hold stays in your text.
 - Never describe a facial expression, a look in the eyes or a mouth, for anybody: H3 takes them from the video, and a word for them makes the face exaggerate.
 - A change inside a shot (the camera swings to somebody, the frame widens, somebody comes into or leaves the frame) is its own sentence that starts with "At MM:SS.mmm,", with the time taken from the captions: the first frame that shows the change. First describe what the shot shows before it. Never write "then the camera", "later" or "finally" without a time: H3 does an untimed change at once. Movement that lasts the whole shot needs no time.
-- In a shot marked LONG, everything that changes needs its time, not only the camera. The sentences before the first time describe only what the shot shows in its first two seconds. After that, every new gesture, every arm or hand that is raised or lowered, every turn of the head or body, and everything that comes into view behind the people is its own sentence that starts with "At MM:SS.mmm,", in time order, at least one every three seconds. If the pose stays the same, say so with a time: "At 00:04.500, <Subject 1> keeps the same pose". Never mention in an earlier sentence something that is only seen later, not in SETTING either: say there only what the first seconds show.
 - The TRANSCRIPT comes from a program that only listens. It can mistake noise, a shout or music for words, so check every line against the frames. Somebody is seen talking or singing at that time: write it into that shot as "<Subject 1> (S1) says, <d>[English] the exact words</d>" (or sings, raps), and number the speakers (S1), (S2) in the order they first speak. Nobody is seen talking or singing (a fight, a fall, a dance to music, a face turned away, an empty place): leave the line out and write nothing about it. Never write words that are not in the TRANSCRIPT. If it is empty, nobody speaks: write nothing about speech.
 - Only use the labels <Subject n>, <Video 1> and <Audio 1>. English everywhere except inside <d>."""
 
@@ -256,7 +255,7 @@ def shots_message(cast, shots, duration, transcript, wishes, quick):
     lines += [f"The next free label is <Subject {len(cast) + 1}>.", "", f"THE SHOTS ({duration:.2f} seconds in all):"]
     for s in shots:
         mark = "(no time)" if s["index"] == 1 else f"At {fmt_time(s['start'])}"
-        lines.append(f"[Shot {s['index']}] {mark} - runs from {fmt_time(s['start'])} to {fmt_time(s['end'])}" + (" - QUICK" if s["end_frame"] - s["start_frame"] < quick else " - LONG" if s["end"] - s["start"] > LONG_SHOT else ""))
+        lines.append(f"[Shot {s['index']}] {mark} - runs from {fmt_time(s['start'])} to {fmt_time(s['end'])}" + (" - QUICK" if s["end_frame"] - s["start_frame"] < quick else ""))
     lines += ["", "TRANSCRIPT:", (transcript or "").strip() or "(empty)"]
     if wishes:
         lines += ["", f"ALSO ASKED FOR: {wishes}. Write it into the shots where it fits; everything else stays as the frames show it."]
@@ -416,35 +415,6 @@ def fill_shots(text, shots, seen):
     return "\n".join(out)
 
 
-# AlphoGen, 27 Dec: "with wet curly hair hanging over her shoulders" describes the old person and works against the swap. Only such a
-# description goes: a gesture on the hair, what follows the description and spoken words (<d>...</d>) stay.
-_HAIR_LOOK = r"(?:very\s+)?(?:wet|damp|dry|curly|wavy|straight|frizzy|dark|light|brown|black|blonde?|red|grey|gray|long|short|loose|braided|shoulder-length)"
-_HAIR_STATE = r"(?:hanging|falling|flowing|resting|draped|spread|lying|tied|pulled|swept|clinging|down|over|on|around|in|behind)"
-OLD_HAIR_RE = re.compile(r"(?P<lead>,\s*|\s+with\s+)(?P<whose>(?:his|her|their)\s+)?" + _HAIR_LOOK + r"(?:(?:\s*,\s*|\s+and\s+|\s+)" + _HAIR_LOOK + r")*\s+hair\b"
-                         r"(?P<state>\s+" + _HAIR_STATE + r"\b(?:(?!\s+(?:and|while|as|then|before|after|when)\b)[^,.;<])*"
-                         r"(?:\s+and\s+(?:(?:his|her|their)\s+)?(?:shoulders?|neck|back|chest)\b)?)?", re.I)
-HAIR_TOUCH_RE = re.compile(r"\b(?:play|toy|fiddl|fidget|twirl)\w*$", re.I)
-
-
-def drop_old_hair(text):
-    def clean(part):
-        def one(m):
-            after = part[m.end():]
-            if m["lead"].strip().lower() == "with":
-                if HAIR_TOUCH_RE.search(part[:m.start()]) or (m["whose"] and not m["state"]):
-                    return m[0]                                                  # "plays with her wet hair"
-            elif not m["state"] and not re.match(r"\s*[,.;]", after):
-                return m[0]                                                      # ", her wet hair moves"
-            if re.match(r"\s+and\s+(?:an?|the|his|her|their)\b", after):
-                return m[0]                                                      # "with wet hair and a red top"
-            return ""
-        return re.sub(r",\s*,", ",", OLD_HAIR_RE.sub(one, part))
-    return "".join(p if p.startswith("<d>") else clean(p) for p in re.split(r"(<d>.*?</d>)", text, flags=re.S))
-
-
-ONLY_TIME_RE = re.compile(r"(?:(?<=\s)|^)At \d{1,2}:\d{2}\.\d{1,3}[.,]\s*(?=At \d|\[Shot|$)", re.M)
-
-
 def read_shots(text, n_cast, shots, last=False, seen=()):
     """-> ({part: text}, errors). last: the writer has no more tries, so what can be filled in is filled in instead of stopping the run."""
     t = re.sub(r"(?m)^\s*#+\s*", "", re.sub(r"```\w*", "", (text or "").replace("\r", "").replace("**", "")))
@@ -459,7 +429,6 @@ def read_shots(text, n_cast, shots, last=False, seen=()):
         return out, errors
     out["SHOTS"] = FACE_RE.sub("", SMILE_RE.sub("holds the pose", out["SHOTS"]))
     out["SHOTS"] = HAIR_RE.sub(r"\1 \2", normalize_times(out["SHOTS"]))          # "her long hair sways": the length is the old person's
-    out["SHOTS"] = ONLY_TIME_RE.sub("", drop_old_hair(out["SHOTS"]))
     if last:
         out["SHOTS"] = re.sub(r"<(?:Picture|Image) \d+>", "the photo", out["SHOTS"])
         for p in PARTS:

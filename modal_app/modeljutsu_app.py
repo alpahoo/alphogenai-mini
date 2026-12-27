@@ -107,7 +107,6 @@ def build_workflow(video: str, photos: list[str], sentence: str, size: int, seco
         "14": {"class_type": "ModelJutsuSwap", "inputs": {
             "plan": ["6", 0], "model": ["10", 0], "clip": ["11", 0], "vae": ["12", 0],
             "audio_vae": ["13", 0], "steps": 8, "seed": seed, "redraw_every_shot": redraw_every_shot,
-            "single_take": False,  # In both 10 s tests (27 December 2026) the source person was not replaced.
         }},
         "16": {"class_type": "SaveVideo", "inputs": {"video": ["14", 0], "filename_prefix": "modeljutsu/swap", "format": "auto", "format.codec": "auto"}},
     }
