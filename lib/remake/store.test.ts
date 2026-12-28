@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/comfy/admin", () => ({ dispatchTarget: () => ({ url: "https://modal.example.com", secret: "s" }) }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: vi.fn() }));
-import { refreshImage, startPaintings, type ImageRow, type ProjectRow } from "./store";
+import sharp from "sharp";
+import { describeProject, refreshImage, startPaintings, type ImageRow, type ProjectRow } from "./store";
 
 const a = "aaaaaaaa-0000-4000-8000-000000000001", b = "bbbbbbbb-0000-4000-8000-000000000002";
 const scene = { replaced: "the man", character: "a woman", outfit: "a coat", remove: "", setting: "a park", action: "walks", sound: "", keyframes: [] };
@@ -46,5 +47,21 @@ describe("pictures on our own Modal GPU", () => {
     fetchMock.mockResolvedValueOnce(json({ status: "processing" })).mockResolvedValueOnce(json({}, 422));
     await refreshImage(db, row); await refreshImage(db, row);
     expect(updates).toEqual([]);
+  });
+});
+
+describe("automatic description", () => {
+  it("sends light pictures: the gateway refuses more than 1 MB", async () => {
+    vi.stubEnv("RESEARCH_LLM_GATEWAY_URL", "https://llm.example.com"); vi.stubEnv("RESEARCH_LLM_SERVICE_TOKEN", "t");
+    const photo = await sharp({ create: { width: 900, height: 1150, channels: 3, background: "#888", noise: { type: "gaussian", mean: 128, sigma: 12 } } }).png().toBuffer();
+    expect(photo.length).toBeGreaterThan(1_000_000);
+    const storage = { from: () => ({ download: async () => ({ data: new Blob([new Uint8Array(photo)]), error: null }) }) };
+    fetchMock.mockResolvedValueOnce(json({ choices: [{ message: { content: JSON.stringify(scene) } }] }));
+    const twoPhotos = { ...project, media: { ...project.media, photos: ["o/1.png", "o/2.png"] } } as ProjectRow;
+    await describeProject({ from: query, storage } as never, twoPhotos);
+    const body = fetchMock.mock.calls[0][1].body as string;
+    expect(body.length).toBeLessThan(1_000_000);
+    expect(body.match(/data:image\/jpeg;base64,\/9j\//g)).toHaveLength(3);
+    vi.unstubAllEnvs();
   });
 });

@@ -1,4 +1,5 @@
 /** Projects and pictures of the Remake page. Server only: every query is limited to the signed-in administrator. */
+import sharp from "sharp";
 import { fromBuffer as detectFromBuffer } from "file-type";
 import { dispatchTarget } from "@/lib/comfy/admin";
 import { createServiceClient } from "@/lib/supabase/service";
@@ -84,10 +85,14 @@ export async function prepareProject(db: Db, project: ProjectRow): Promise<void>
   if (error) throw error;
 }
 
+/** The language gateway refuses requests of about 1 MB (413): the stored PNG photos are far heavier. */
+const lightJpeg = async (data: Buffer) => ({
+  data: await sharp(data).resize({ width: 1440, height: 832, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer(), mime: "image/jpeg",
+});
 export async function describeProject(db: Db, project: ProjectRow): Promise<Scene> {
   const media = readyMedia(project);
   const [sheet, ...photos] = await Promise.all([media.sheet, ...media.photos].map(path => readFile(db, path)));
-  const scene = await describeScene([{ data: sheet, mime: "image/jpeg" }, ...photos.map(data => ({ data, mime: "image/png" }))], media.frames);
+  const scene = await describeScene(await Promise.all([sheet, ...photos].map(lightJpeg)), media.frames);
   await saveScene(db, project, scene);
   return scene;
 }

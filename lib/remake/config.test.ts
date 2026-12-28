@@ -17,6 +17,7 @@ describe("Remake texts", () => {
     expect(prompt).not.toMatch(/\.\.|undefined| ,/);
   });
   it("works with a single painted frame", () => {
+    for (const remove of ["red hair, blue hat", "red hair, no blue hat."]) expect(buildVideoPrompt({ ...scene, remove }, { frames: 124 })).toContain(": no red hair, no blue hat, no printed text");
     const prompt = buildVideoPrompt({ ...scene, remove: "", sound: "", keyframes: [scene.keyframes[1]] }, { frames: 124 });
     expect(videoPromptProblems(prompt, 1)).toEqual([]);
     expect(prompt).toContain("<Picture 1> is a frame of the target video");

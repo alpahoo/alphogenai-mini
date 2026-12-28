@@ -18,15 +18,16 @@ Describe only what is visible. Never guess a name, an ethnicity or an identity. 
 Answer with one JSON object and nothing else:
 {
  "replaced": "the person to replace, by visible hair and clothes, starting with 'the' (max 25 words)",
- "character": "the new character: apparent age range, skin tone, eyes, eyebrows, freckles or marks, hair length, texture and colour, starting with 'a' (max 45 words)",
+ "character": "the new character: apparent age range, skin tone, eyes, eyebrows, freckles or marks, hair length, texture and colour, and for long hair on which side of the frame it falls in front of the shoulder, starting with 'a' (max 55 words)",
  "outfit": "what the new character should wear in the clip, taken from their photos when visible, with its fit (max 25 words)",
  "remove": "hair and clothes of the replaced person that must not remain, comma separated, each without 'no' (max 20 words)",
  "setting": "the place, the light, the kind of shot (max 40 words)",
  "action": "what the person does from start to end, with times written MM:SS.mmm taken from the list above, head direction as 'frame left' or 'frame right', hands, mouth open or closed, camera movement. Call the person <Subject 1>. Do not describe hair colour or clothes here. (max 180 words)",
  "sound": "likely ambience, or an empty string",
- "keyframes": [{"frame": 0, "pose": "head direction, expression, mouth and hands in that frame (max 30 words)"}]
+ "keyframes": [{"frame": 0, "pose": "head direction, expression, mouth and hands in that frame, then where the new character's long hair falls (max 38 words)"}]
 }
-keyframes: 1 or 2 frame numbers chosen from the contact sheet, where the face is sharp and not hidden. Take one facing the camera and, if the head turns, one in profile. Never pick a frame where a hand covers the face.`;
+keyframes: 1 or 2 frame numbers chosen from the contact sheet, where the face is sharp and not hidden. Take one facing the camera and, if the head turns, one in profile. Never pick a frame where a hand covers the face.
+The hair of the new character must fall on the same side of the frame in "character" and in every pose: each keyframe is painted separately, and a different side makes the hair jump in the video.`;
 }
 
 export function parseSceneReply(content: string, frames: number): Scene {
