@@ -47,6 +47,10 @@ const ESTIMATES: Record<string, CostEstimate> = {
     low_usd: 0.15, high_usd: 0.30, measured: false,
     basis: "Estimate for a 5 s turbo clip (first pilot; invoice not yet reconciled).",
   },
+  "viggle-remake@1/H100": {
+    low_usd: 0.42, high_usd: 2.40, measured: false,
+    basis: "About $0.42 for 10 s on two runs (28 Dec 2026, from GPU seconds); $2.40 is the 15-minute time limit.",
+  },
   "modeljutsu-video@1/H100": {
     low_usd: 0.40, high_usd: 3.10, measured: false,
     basis: "$0.40 to $0.70 measured for 5 s (26 Dec 2026). 10 s not measured yet; $3.10 is the 20-minute time limit.",
@@ -58,7 +62,9 @@ export function executorInfo(slug: TemplateSlug, env: Record<string, string | un
     ? ["h3-video@1", "H100", "executor_code"]
     : slug === "modeljutsu"
       ? ["modeljutsu-video@1", "H100", "executor_code"]
-      : ["moss-image@1", parseExecutorGpu(env[MOSS_GPU_ENV]), "server_config"];
+      : slug === "viggle-remake"
+        ? ["viggle-remake@1", "H100", "executor_code"]
+        : ["moss-image@1", parseExecutorGpu(env[MOSS_GPU_ENV]), "server_config"];
   if (!gpu) return { gpu: null, gpu_source: null, estimate: null };
   return { gpu, gpu_source: source, estimate: ESTIMATES[`${runtime}/${gpu}`] ?? null };
 }

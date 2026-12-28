@@ -4,9 +4,14 @@ import { centsToUsd, usdToCents } from "./money";
 import { gateBlockers } from "./gate-blockers";
 
 export const privateHeaders = { "Cache-Control": "private, no-store", "Vary": "Cookie" };
+/** Each Modal app has its own address. Viggle Remake shares Model Jutsu's secret: same administrator, same kind of work. */
+export function dispatchTarget(runtime?: string): { url?: string; secret?: string } {
+  if (runtime === "modeljutsu-video@1") return { url: process.env.MODELJUTSU_DISPATCH_URL, secret: process.env.MODELJUTSU_DISPATCH_SECRET };
+  if (runtime === "viggle-remake@1") return { url: process.env.REMAKE_DISPATCH_URL, secret: process.env.MODELJUTSU_DISPATCH_SECRET };
+  return { url: process.env.COMFY_DISPATCH_URL, secret: process.env.COMFY_DISPATCH_SECRET };
+}
 export async function dispatchRun(runId: string, runtime?: string) {
-  const url = runtime === "modeljutsu-video@1" ? process.env.MODELJUTSU_DISPATCH_URL : process.env.COMFY_DISPATCH_URL;
-  const secret = runtime === "modeljutsu-video@1" ? process.env.MODELJUTSU_DISPATCH_SECRET : process.env.COMFY_DISPATCH_SECRET;
+  const { url, secret } = dispatchTarget(runtime);
   if (!url || !secret || new URL(url).protocol !== "https:") throw new Error("Comfy dispatcher is not configured");
   const response = await fetch(url, { method:"POST", headers:{"Content-Type":"application/json","x-comfy-secret":secret},
     body:JSON.stringify({run_id:runId}), signal:AbortSignal.timeout(10_000), redirect:"error" });
@@ -53,12 +58,10 @@ export async function runtimeGateState(userId: string, runtime: string, enabledE
     .eq("runtime",runtime).maybeSingle<RuntimeGateRow>();
   if (error || !gate) return {ready:false, reason:"Runtime migration or licence validation is pending", blockers:[{code:"gate_missing" as const, message:"Runtime migration or licence validation is pending"}], allowance:null, licence_confirmed:false};
   const reserve = Number(gate.reserve_usd);
-  const dispatchConfigured = runtime === "modeljutsu-video@1"
-    ? !!process.env.MODELJUTSU_DISPATCH_URL && !!process.env.MODELJUTSU_DISPATCH_SECRET
-    : !!process.env.COMFY_DISPATCH_URL && !!process.env.COMFY_DISPATCH_SECRET;
+  const target = dispatchTarget(runtime);
   const blockers = gateBlockers({
     envEnabled: process.env[enabledEnv] === "true",
-    executorConfigured: dispatchConfigured,
+    executorConfigured: !!target.url && !!target.secret,
     gate: { enabled: gate.enabled, allowed_user_id: gate.allowed_user_id, expires_at: gate.expires_at, remaining_runs: gate.unlimited_runs ? Infinity : gate.remaining_runs, confirmed_at: gate.licence_confirmed_at },
     userId, confirmation: "licence",
   });

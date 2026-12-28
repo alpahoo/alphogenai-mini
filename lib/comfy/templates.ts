@@ -1,14 +1,14 @@
 import mossManifest from "@/workflows/comfy/templates/moss-image/manifest.json";
 import mossT2i from "@/workflows/comfy/templates/moss-image/graph.t2i.api.json";
 import { bindManifest, type BindManifest } from "./bind";
-import { resolveTemplate, type Graph } from "./template";
+import { InputError, resolveTemplate, type Graph } from "./template";
 import { resolveModelJutsu } from "./modeljutsu";
 
 /**
  * Admin template registry. Each entry names its runtime, its server binder and its admission path.
  * H3 keeps its original binder and SQL admission. New runtimes use the generic runtime gate.
  */
-export type TemplateSlug = "minimax-h3" | "moss-image" | "modeljutsu";
+export type TemplateSlug = "minimax-h3" | "moss-image" | "modeljutsu" | "viggle-remake";
 
 export interface ResolvedRun {
   graph: Graph; hash: string; params: Record<string, string | number>;
@@ -38,6 +38,11 @@ export const TEMPLATES: Record<TemplateSlug, TemplateEntry> = {
     runtime: "modeljutsu-video@1", enabledEnv: "COMFY_MODELJUTSU_ENABLED", admission: "runtime_gate",
     resolve: (input, owner) => resolveModelJutsu(input, owner),
   },
+  "viggle-remake": {
+    // Its runs need pictures approved on its own page: /api/admin/remake is the only way in.
+    runtime: "viggle-remake@1", enabledEnv: "COMFY_REMAKE_ENABLED", admission: "runtime_gate",
+    resolve: () => { throw new InputError("Use the Viggle Remake page to start this render"); },
+  },
 };
 
 export function templateFor(slug: unknown): TemplateSlug | null {
@@ -48,5 +53,6 @@ export function templateFor(slug: unknown): TemplateSlug | null {
 export function slugForTemplateVersion(version: string | null | undefined): TemplateSlug {
   if (version?.startsWith("moss-image@")) return "moss-image";
   if (version?.startsWith("modeljutsu@")) return "modeljutsu";
+  if (version?.startsWith("viggle-remake@")) return "viggle-remake";
   return "minimax-h3";
 }
