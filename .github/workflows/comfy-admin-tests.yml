@@ -26,6 +26,12 @@ on:
       - "lib/modeljutsu/**"
       - "modal_app/modeljutsu_app.py"
       - "modal_app/test_modeljutsu_app.py"
+      - "modal_app/remake/**"
+      - "modal_app/remake_app.py"
+      - "modal_app/test_remake_app.py"
+      - "lib/remake/**"
+      - "app/api/admin/remake/**"
+      - "supabase/migrations/20261230_viggle_remake.sql"
       - "tools/test-comfy-moss-admission.mjs"
       - "tools/test-comfy-admission.mjs"
       - ".github/workflows/comfy-admin-tests.yml"
@@ -50,9 +56,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install av==17.0.0 numpy imageio-ffmpeg requests==2.32.5 modal==1.6.3 supabase==2.28.0 fastapi==0.121.1
-      - run: python -m unittest modal_app.comfy.test_runtime modal_app.comfy.test_moss_runtime modal_app.comfy.test_moss_queue modal_app.comfy.test_moss_executor_select modal_app.comfy.test_h3_long modal_app.comfy.test_history_poll modal_app.comfy.test_source_video modal_app.test_modeljutsu_app -v
+      - run: pip install av==17.0.0 numpy imageio-ffmpeg requests==2.32.5 modal==1.6.3 supabase==2.28.0 fastapi==0.121.1 httpx opencv-python-headless==4.12.0.88
+      - run: python -m unittest modal_app.comfy.test_runtime modal_app.comfy.test_moss_runtime modal_app.comfy.test_moss_queue modal_app.comfy.test_moss_executor_select modal_app.comfy.test_h3_long modal_app.comfy.test_history_poll modal_app.comfy.test_source_video modal_app.test_modeljutsu_app modal_app.test_remake_app -v
       - name: Load Modal definitions without deployment or execution
         env:
           H3_MODAL_REGION: eu
-        run: python -c "import modal_app.comfy.app; import modal_app.comfy.broker; import modal_app.modeljutsu_app; print('Definitions loaded; no calls')"
+        run: python -c "import modal_app.comfy.app; import modal_app.comfy.broker; import modal_app.modeljutsu_app; import modal_app.remake_app; print('Definitions loaded; no calls')"

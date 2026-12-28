@@ -21,6 +21,7 @@ import {
 const NAV_ITEMS = [
   { href: "/admin/studio", label: "Studio", icon: Sparkles },
   { href: "/admin/studio/modeljutsu", label: "Model Jutsu", icon: Sparkles },
+  { href: "/admin/studio/remake", label: "Viggle Remake", icon: Sparkles },
   { href: "/admin", label: "Dashboard", icon: BarChart3 },
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/jobs", label: "Jobs", icon: Film },
