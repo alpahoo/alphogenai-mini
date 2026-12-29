@@ -22,6 +22,10 @@ export function createSimulatedEngine({ runMs = 10_000 } = {}): StudioEngine {
       return path;
     },
     mediaUrl: path => files.get(path) ?? "",
+    downloadUrl: path => files.get(path) ?? "",
+    watch() {},
+    // Simulated files die with the page, so there is no visit to come back to.
+    session: { load: () => null, save() {} },
     async start(request) {
       const id = crypto.randomUUID();
       const startedAt = Date.now();

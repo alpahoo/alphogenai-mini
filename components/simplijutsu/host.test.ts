@@ -4,7 +4,7 @@ import * as contract from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
 import { MODES } from "@/vendor/simplijutsu/src/editor/model/modes.mjs";
 import type { StudioEngine } from "./engine";
 import { createHost, requestFor } from "./host";
-import { RECIPES, estimatedMinutes, sizeOf } from "./recipes";
+import { RECIPES, sizeOf } from "./recipes";
 import { createSimulatedEngine } from "./simulated-engine";
 import { createTexts } from "./texts";
 
@@ -45,15 +45,6 @@ describe("the studio host", () => {
     expect((await requestFor(input("people", ["a", "b"]), engine, crop)).pictures).toEqual(["a", "b"]);
     expect((await requestFor(input("things", ["a"]), engine, crop)).pictures).toEqual(["a"]);
     expect(crop).toHaveBeenCalledTimes(1);
-  });
-
-  it("estimates only what was measured, once per part", () => {
-    const things = RECIPES[1];
-    expect(estimatedMinutes(things, "768p", 5)).toBe(2.7);
-    expect(estimatedMinutes(things, "768p", 9)).toBeNull();
-    expect(estimatedMinutes(things, "768p", 10)).toBe(5.4);
-    expect(estimatedMinutes(things, "480p", 5)).toBeNull();
-    expect(estimatedMinutes(RECIPES[0], "768p", 5)).toBeNull();
   });
 
   it("follows the parts of a long clip", async () => {

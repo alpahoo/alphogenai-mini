@@ -1,10 +1,11 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { estimateRender, type RenderRequest, type StudioMode } from "@/lib/simplijutsu/config";
 import { prepareFaceCrop } from "@/components/studio/swap-uploads";
 import guides from "@/vendor/simplijutsu/guides.json";
-import { HOST_CONTRACT_VERSION, type Host, type RunInput } from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
-import type { RenderRequest, StudioEngine, StudioMode } from "./engine";
+import { HOST_CONTRACT_VERSION, type Host, type Recipe, type RunInput } from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
+import type { StudioEngine } from "./engine";
 import { chooseFile, clipStrip, readClip } from "./media";
-import { RECIPES, estimatedMinutes, sizeOf } from "./recipes";
+import { RECIPES, sizeOf } from "./recipes";
 import { createTexts } from "./texts";
 
 const RECIPES_READY = { status: "ready", recipes: RECIPES };
@@ -33,6 +34,9 @@ export async function requestFor(input: RunInput, engine: StudioEngine, crop = p
   };
 }
 
+/** Time and price of what the page is about to run. */
+export const estimateFor = (input: Pick<RunInput, "mode" | "size" | "clip">, recipe: Recipe) => estimateRender(input.mode as StudioMode, sizeOf(recipe, input.size), input.clip.seconds);
+
 /** What their editor needs from the site it lives in (hostContract.mjs), answered by AlphoGen. */
 export function createHost(engine: StudioEngine, openGuide: (text: string) => void): Host {
   const addPicture = async (file: File) => ({ path: await engine.addFile(file), name: file.name });
@@ -55,6 +59,7 @@ export function createHost(engine: StudioEngine, openGuide: (text: string) => vo
     attachPicture: addPicture,
     startRun: async input => ({ takeId: await engine.start(await requestFor(input, engine)) }),
     useRun(takeId) {
+      useEffect(() => { if (takeId) engine.watch(takeId); }, [takeId]);
       const read = () => takeId ? engine.getRun(takeId) : null;
       return useSyncExternalStore(engine.subscribe, read, read);
     },
@@ -63,17 +68,16 @@ export function createHost(engine: StudioEngine, openGuide: (text: string) => vo
     downloadTake(take) {
       const { path } = take as { path: string };
       const link = document.createElement("a");
-      link.href = engine.mediaUrl(path); link.download = path.split("/").pop() ?? "essai.mp4";
+      link.href = engine.downloadUrl(path); link.download = path.split("/").pop() ?? "essai.mp4";
       link.click();
     },
     useEstimate(input, recipe) {
-      const minutes = input && recipe ? estimatedMinutes(recipe, sizeOf(recipe, input.size), input.clip.seconds) : null;
-      return minutes === null ? null : { minutes, gpuLabel: "H100" };
+      const estimate = input && recipe ? estimateFor(input, recipe) : null;
+      return estimate && { minutes: Math.round(estimate.seconds / 6) / 10, gpuLabel: "H100" };
     },
     mediaUrl: path => engine.mediaUrl(path),
     clipStrip: (path, options) => clipStrip(engine.mediaUrl(path), options),
     openGuide: recipe => openGuide((guides as Record<string, string>)[recipe.mode] ?? ""),
-    // Simulated files die with the page, so there is no visit to come back to.
-    session: { load: () => null, save: () => {} },
+    session: engine.session,
   };
 }

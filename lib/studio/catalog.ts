@@ -59,7 +59,7 @@ export function modelForTemplateVersion(version: string | null | undefined): Stu
 }
 
 /** Character swaps are listed in the Studio but created on their own page: the Studio form cannot reproduce them. */
-const SWAP_TITLES: Record<string, string> = { modeljutsu: "Model Jutsu · MiniMax H3", "viggle-remake": "Viggle Remake · MiniMax H3" };
+const SWAP_TITLES: Record<string, string> = { modeljutsu: "Model Jutsu · MiniMax H3", "viggle-remake": "Viggle Remake · MiniMax H3", simplijutsu: "Studio Remplacer · SimpliJutsu" };
 const swapTitle = (version: string | null | undefined) => SWAP_TITLES[version?.split("@")[0] ?? ""];
 export const isSwapRun = (version: string | null | undefined): boolean => !!swapTitle(version);
 

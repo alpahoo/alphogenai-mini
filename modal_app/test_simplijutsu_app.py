@@ -106,6 +106,41 @@ class TransferTests(unittest.TestCase):
             asyncio.run(receive_output(self.stream()))
 
 
+class CancelTests(unittest.TestCase):
+    def test_a_cancelled_run_stops_the_gpu_before_giving_up(self):
+        stopped = []
+
+        async def work():
+            try:
+                await asyncio.sleep(60)
+            finally:
+                await asyncio.sleep(0.05)
+                stopped.append(True)
+
+        answers = iter([True, RuntimeError("database"), False])
+
+        def still_running():
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        with patch("builtins.print"), self.assertRaises(RuntimeError) as caught:
+            asyncio.run(runtime.until_stopped(work(), still_running, 0.01))
+        self.assertEqual((runtime.error_code(caught.exception), stopped), ("RUN_CANCELLED", [True]))
+
+    def test_a_finished_or_failed_render_goes_through(self):
+        async def work(error=None):
+            await asyncio.sleep(0.03)
+            if error:
+                raise error
+            return {"mp4": MP4}
+
+        self.assertEqual(asyncio.run(runtime.until_stopped(work(), lambda: True, 0.01)), {"mp4": MP4})
+        with self.assertRaisesRegex(ValueError, "INCOMPLETE_OUTPUT"):
+            asyncio.run(runtime.until_stopped(work(ValueError("INCOMPLETE_OUTPUT")), lambda: True, 0.01))
+
+
 class SiteTests(unittest.TestCase):
     def test_only_the_site_can_start_a_run(self):
         client = TestClient(runtime.site_api)

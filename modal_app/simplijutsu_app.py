@@ -267,12 +267,32 @@ def rehearse_transport(job: dict) -> tuple[bytes, list, float]:
     return result["mp4"], progress, result["generation_seconds"]
 
 
+@app.function(image=broker_image, timeout=900, region=REGION)
+def rehearse_cancel(job: dict) -> str:
+    """A run cancelled once its driver is at work: the worker must really be stopped, as it would hold the GPU."""
+    import asyncio
+    from modal_app.comfy.cancellable_stream import collect_stream
+
+    calls, progress = [], []
+    try:
+        asyncio.run(until_stopped(collect_stream(rehearse, job, calls.append, 300, 600, progress.append), lambda: not progress))
+        return "NOT CANCELLED"
+    except Exception as error:
+        code = error_code(error)
+    try:
+        modal.FunctionCall.from_id(calls[0]).get(timeout=5)
+        return f"{code}, worker finished"
+    except Exception as error:
+        return f"{code}, worker {type(error).__name__}"
+
+
 @app.local_entrypoint()
 def check(save: str = ""):
     import tempfile
     files = make_test_files.remote()
     print("clip", len(files["clip.mp4"]) // 1_000_000, "MB")
     graphs = validate_graphs.spawn(files)
+    cancelled = rehearse_cancel.spawn(example("things", files, size="480p"))
     jobs = {
         "people 10 s, two parts, background removed": example("people", files, size="480p", clip={"file": "clip.mp4", "start": 0.5, "seconds": 10}, removeBackground=True, greenScreen=True),
         "things 5 s": example("things", files, size="480p"),
@@ -287,6 +307,7 @@ def check(save: str = ""):
         path = folder / f"{name.split(',')[0].replace(' ', '_')}.mp4"
         path.write_bytes(video)
         print("OK", name, f"{len(video)} bytes in {seconds} s", progress[-1], path)
+    print("cancelled in the middle:", cancelled.get())
     for name, answer in graphs.get().items():
         print("OK" if "result" in answer else "FAILED", name, "" if "result" in answer else json.dumps(answer)[:1500])
 
@@ -340,6 +361,31 @@ def job_from(params: dict, owner: str) -> tuple[dict, dict]:
     return job, dict(zip(names, (clip, *pictures)))
 
 
+async def until_stopped(work, still_running, every: float = 3):
+    """The result of `work`, given up as soon as the run is no longer running: cancelled on the page, or expired.
+    Giving up stops the GPU (cancellable_stream). A status that cannot be read never stops a paid render."""
+    import asyncio
+    from modal_app.comfy.cancellable_stream import StreamError
+
+    task = asyncio.ensure_future(work)
+    try:
+        while not (await asyncio.wait({task}, timeout=every))[0]:
+            try:
+                running = await asyncio.to_thread(still_running)
+            except Exception as error:
+                print(f"simplijutsu_status_not_read {type(error).__name__}")
+                continue
+            if not running:
+                raise StreamError("RUN_CANCELLED")
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.wait({task})  # Until the GPU has been told to stop.
+            if not task.cancelled() and task.exception():
+                print(f"simplijutsu_gpu_stop_unconfirmed {error_code(task.exception())}")
+
+
 def database():
     from supabase import create_client
     return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"])
@@ -383,7 +429,14 @@ def broker(run_id: str):
             except Exception as error:  # What the page shows must never stop a paid render.
                 print(f"simplijutsu_progress_not_saved run={run_id} {type(error).__name__}")
 
-        result = asyncio.run(collect_stream(render, job, save_call_id, START_WINDOW_SECONDS, budget, save_progress))
+        watcher = database()  # Its own connection: it is read from another thread.
+
+        def still_running() -> bool:
+            return watcher.table("comfy_runs").select("status").eq("id", run_id).single().execute().data["status"] == "running"
+
+        if not still_running():  # Cancelled while the files were being read.
+            return
+        result = asyncio.run(until_stopped(collect_stream(render, job, save_call_id, START_WINDOW_SECONDS, budget, save_progress), still_running))
         key = f"{row['user_id']}/{run_id}/final.mp4"
         db.storage.from_("comfy-outputs").upload(key, result["mp4"], {"content-type": "video/mp4", "cache-control": "no-store", "upsert": "false"})
         uploaded.append(key)

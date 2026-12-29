@@ -1,19 +1,5 @@
 import type { RunState } from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
-
-export type StudioMode = "people" | "things" | "restyle" | "motion";
-
-/** What a render needs, as fields the server can check: never a graph. */
-export type RenderRequest = {
-  mode: StudioMode;
-  clip: { path: string; start: number; seconds: number };
-  pictures: string[];
-  sentence: string;
-  size: string;
-  /** A long clip is rendered in several parts, then joined. */
-  parts: number;
-  removeBackground: boolean;
-  greenScreen: boolean;
-};
+import type { RenderRequest } from "@/lib/simplijutsu/config";
 
 /** What renders and keeps the files, behind the page. */
 export interface StudioEngine {
@@ -21,13 +7,18 @@ export interface StudioEngine {
   simulated: boolean;
   addFile(file: File): Promise<string>;
   mediaUrl(path: string): string;
+  downloadUrl(path: string): string;
   start(request: RenderRequest): Promise<string>;
   /** The same object until the run changes; null when the engine does not know the run. */
   getRun(runId: string): RunState | null;
+  /** Follows a run started before this page was opened. */
+  watch(runId: string): void;
   subscribe(listener: () => void): () => void;
   /** Rejects when the run could not be stopped. */
   cancel(runId: string): Promise<void>;
   remove(runId: string): Promise<void>;
+  /** Where the page was, for the next visit. */
+  session: { load(): object | null; save(state: object): void };
   dispose(): void;
 }
 

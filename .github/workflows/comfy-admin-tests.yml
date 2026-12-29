@@ -37,6 +37,10 @@ on:
       - "lib/remake/**"
       - "app/api/admin/remake/**"
       - "supabase/migrations/20261230_viggle_remake.sql"
+      - "lib/simplijutsu/**"
+      - "app/api/admin/simplijutsu/**"
+      - "supabase/migrations/20261231_simplijutsu.sql"
+      - "tools/test-simplijutsu-admission.mjs"
       - "tools/test-comfy-moss-admission.mjs"
       - "tools/test-comfy-admission.mjs"
       - ".github/workflows/comfy-admin-tests.yml"
@@ -58,6 +62,7 @@ jobs:
       - run: npm install --prefix tmp/h3-db @electric-sql/pglite@0.5.15 --no-save --ignore-scripts --no-audit --no-fund
       - run: node tools/test-comfy-admission.mjs
       - run: node tools/test-comfy-moss-admission.mjs
+      - run: node tools/test-simplijutsu-admission.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
