@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MAX_PAINT_PROMPT, SCENE_LIMITS, buildPaintPrompt, buildVideoPrompt, parseScene, sceneProblems, timecode, validFrames, videoPromptProblems, type Scene, type SceneText } from "./config";
-import { parseSceneReply, sheetFrames } from "./scene-llm";
+import { parseSceneReply, sceneInstructions, sheetFrames } from "./scene-llm";
 
 export const scene: Scene = {
   replaced: "the woman with straight light-brown hair and an olive green t-shirt.", character: "a woman in her late twenties with freckles and long curly dark brown hair",
@@ -47,6 +47,12 @@ describe("Remake texts", () => {
     expect(parseSceneReply("```json\n" + JSON.stringify(scene) + "\n```", 243).keyframes).toHaveLength(2);
     expect(() => parseSceneReply("Sorry", 243)).toThrow("illisible");
     expect(() => parseSceneReply("{}", 243)).toThrow("vide");
+  });
+  it("asks for a side view when the head turns, and for the jewellery to remove", () => {
+    const text = sceneInstructions(243);
+    expect(text).toContain("exactly 2 keyframes");
+    expect(text).toContain("jewellery");
+    expect(text).toMatch(/"frame": N.*"frame": M/);
   });
   it("counts time like the engine", () => {
     expect([timecode(0), timecode(74), timecode(243)]).toEqual(["00:00.000", "00:03.083", "00:10.125"]);
