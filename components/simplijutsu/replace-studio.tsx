@@ -70,11 +70,11 @@ export function ReplaceStudio({ live = false }: { live?: boolean }) {
   return (
     <div className="sj-page">
       {engine.simulated ? (
-        <p role="note" className="bg-amber-400 px-4 py-1.5 text-center text-xs font-medium text-black" style={{ flex: "none" }}>
+        <p role="note" className="bg-amber-400 px-4 py-1.5 text-center text-sm font-medium text-black" style={{ flex: "none" }}>
           Simulation : aucun rendu, aucune dépense. Le « résultat » affiché est votre clip d&apos;origine, sans changement.
         </p>
       ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5 text-xs" style={{ flex: "none" }}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 px-4 py-2 text-sm" style={{ flex: "none" }}>
           <span>Rendus réels, payés à Modal : environ {usd(ACCESS_ENGINES.simplijutsu.usdPerSecond * 60)} par minute de calcul.</span>
           <button type="button" onClick={() => setAccount(true)} className="rounded-lg border border-border/60 px-2.5 py-1 hover:bg-muted/40">Dépenses et historique</button>
         </div>

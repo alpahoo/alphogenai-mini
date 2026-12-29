@@ -3,6 +3,51 @@
 .sj-guide { font-family: var(--sg2-font); }
 .sj-page .sj-guide__list { list-style: disc; }
 
+/* Easier to read than theirs: larger text (some of it was 9.5px) and lighter greys on the dark background. */
+.sj-page {
+  --sg2-text-primary: #f7f8fa;
+  --sg2-text-secondary: #ccd1da;
+  --sg2-text-muted: #b9bfca;
+  --sg2-border-strong: #4a4f5c;
+  --sg2-text-title: 20px;
+  --sg2-text-section: 15px;
+  --sg2-text-ui: 14px;
+  --sg2-text-caption: 13px;
+}
+.sj-page .sj-panel { width: 372px; }
+.sj-page .sj-panel__header { height: 64px; }
+.sj-page .sj-panel__title { font-size: 19px; line-height: 24px; }
+.sj-page .sj-step__title, .sj-page .sj-check, .sj-page .sj-sentence__input, .sj-page .sj-slot__title,
+.sj-page .sj-fold__head, .sj-page .sj-select__input { font-size: 15px; }
+.sj-page .sj-panel__tagline, .sj-page .sj-modeblock > .sj-caption, .sj-page .sj-hint, .sj-page .sj-slot__sub, .sj-page .sj-fold__summary,
+.sj-page .sj-fold__title, .sj-page .sj-estimate, .sj-page .sj-reason, .sj-page .sj-panel__lock, .sj-page .sj-btn__reason,
+.sj-page .sj-step__actions .sj-btn--quiet, .sj-page .sj-segmented__btn { font-size: 14px; }
+.sj-page .sj-btn--main { font-size: 16px; }
+.sj-page .sj-btn--main:disabled { color: var(--sg2-text-secondary); }
+
+/* Waiting for a clip, or rendering: theirs fades the panel, then each field again, down to a fifth. Once is enough. */
+.sj-page .sj-panel__inputs.is-locked, .sj-page .sj-fold.is-locked { opacity: 0.92; }
+.sj-page .is-locked .sj-segmented.is-disabled, .sj-page .is-locked .sj-slot.is-disabled .sj-slot__tile,
+.sj-page .is-locked .sj-sentence.is-disabled .sj-sentence__input, .sj-page .is-locked .sj-check.is-disabled { opacity: 1; }
+
+/* The first screen: the drop zone and the four cards use the room there is. */
+.sj-page .sj-empty > .sj-dropzone, .sj-page .sj-empty__modes { width: min(100%, 1180px); }
+.sj-page .sj-empty { justify-content: safe center; }
+.sj-page .sj-empty__modes { gap: 16px; container-type: inline-size; }
+.sj-page .sj-empty__title { font-size: 19px; }
+.sj-page .sj-dropzone { height: auto; min-height: 320px; }
+.sj-page .sj-dropzone__body { gap: 14px; }
+.sj-page .sj-dropzone__body > svg { width: 44px; height: 44px; }
+.sj-page .sj-dropzone__title { font-size: 24px; }
+.sj-page .sj-dropzone__hint, .sj-page .sj-dropzone__error { font-size: 17px; line-height: 1.45; }
+.sj-page .sj-dropzone .sj-btn { min-height: 46px; padding: 0 22px; font-size: 17px; }
+.sj-page .sj-modecards { grid-template-columns: 1fr 1fr; gap: 16px; }
+@container (min-width: 880px) { .sj-page .sj-modecards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.sj-page .sj-modecard { gap: 10px; padding: 20px; }
+.sj-page .sj-modecard__title { font-size: 19px; }
+.sj-page .sj-modecard__body { font-size: 16px; line-height: 1.45; }
+@media (min-width: 1700px) { .sj-page .sj-panel { width: 430px; } }
+
 /* Theirs is a desktop page. On a phone, the clip comes first and the inputs follow, in one scroll. */
 @media (max-width: 899px) {
   .sj-page .sj-body { flex-direction: column; overflow-y: auto; }
@@ -11,5 +56,8 @@
   .sj-page .sj-panel__foot { max-height: none; }
   .sj-page .sj-stage { order: -1; flex: none; width: 100%; height: 100dvh; }
   .sj-page .sj-actionbar { flex-wrap: wrap; }
-  .sj-page .sj-modecards { display: grid; grid-template-columns: 1fr 1fr; }
+  .sj-page .sj-empty { justify-content: flex-start; }
+  .sj-page .sj-dropzone { min-height: 260px; }
+  .sj-page .sj-modecards { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .sj-page .sj-modecard { padding: 14px; }
 }
