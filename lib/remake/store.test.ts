@@ -62,6 +62,7 @@ describe("automatic description", () => {
     const body = fetchMock.mock.calls[0][1].body as string;
     expect(body.length).toBeLessThan(1_000_000);
     expect(body.match(/data:image\/jpeg;base64,\/9j\//g)).toHaveLength(3);
+    expect(body.match(/photo of the NEW character/g)).toHaveLength(2);
     vi.unstubAllEnvs();
   });
 });
