@@ -9,6 +9,8 @@ on:
       - "app/(admin)/admin/studio/**"
       - "app/(admin)/layout.tsx"
       - "components/studio/**"
+      - "components/simplijutsu/**"
+      - "vendor/simplijutsu/**"
       - "components/admin/admin-sidebar.tsx"
       - "lib/studio/**"
       - "lib/admin/**"

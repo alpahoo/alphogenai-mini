@@ -17,6 +17,25 @@ export const prepareReferenceImage = async (file: File) => {
   return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}.jpg`, { type: "image/jpeg" });
 };
 
+/** The face of a portrait, as a second view of the character. */
+export const prepareFaceCrop = async (file: File) => {
+  const bitmap = await createImageBitmap(file);
+  const cropSize = Math.min(bitmap.width, bitmap.height) * 0.68;
+  const centerX = bitmap.width / 2;
+  const centerY = bitmap.height * 0.42;
+  const left = Math.max(0, Math.min(bitmap.width - cropSize, centerX - cropSize / 2));
+  const top = Math.max(0, Math.min(bitmap.height - cropSize, centerY - cropSize / 2));
+  const outputSize = 1024;
+  const canvas = document.createElement("canvas");
+  canvas.width = outputSize; canvas.height = outputSize;
+  const context = canvas.getContext("2d");
+  if (!context) { bitmap.close(); throw new Error("Could not prepare face crop"); }
+  context.drawImage(bitmap, left, top, cropSize, cropSize, 0, 0, outputSize, outputSize);
+  bitmap.close();
+  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(value => value ? resolve(value) : reject(new Error("Could not prepare face crop")), "image/jpeg", 0.9));
+  return new File([blob], `${file.name.replace(/\.[^.]+$/, "")}-face-crop.jpg`, { type: "image/jpeg" });
+};
+
 export const uploadImage = async (file: File) => {
   const form = new FormData(); form.append("file", file);
   const response = await fetch("/api/admin/modeljutsu/upload", { method: "POST", body: form });

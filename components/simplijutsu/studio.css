@@ -1,0 +1,14 @@
+/* The page around their editor. Theirs set these on <body>; Tailwind also resets line heights and bullets. */
+.sj-page { background: var(--sg2-bg-canvas); color: var(--sg2-text-primary); font-family: var(--sg2-font); line-height: normal; }
+.sj-guide { font-family: var(--sg2-font); }
+.sj-page .sj-guide__list { list-style: disc; }
+
+/* Theirs is a desktop page. On a phone, the clip comes first and the inputs follow, in one scroll. */
+@media (max-width: 899px) {
+  .sj-page .sj-body { flex-direction: column; overflow-y: auto; }
+  .sj-page .sj-panel { width: 100%; }
+  .sj-page .sj-panel__scroll, .sj-page .sj-panel__body { flex: none; overflow: visible; }
+  .sj-page .sj-panel__foot { max-height: none; }
+  .sj-page .sj-stage { order: -1; flex: none; width: 100%; height: 100dvh; }
+  .sj-page .sj-actionbar { flex-wrap: wrap; }
+}
