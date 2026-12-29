@@ -41,13 +41,16 @@ export const timeLimit = (size: string, seconds: number) => 300 + Math.ceil((siz
 const MEASURED: Record<string, number> = { "608p": 115, "768p": 160, "1088p": 385 };
 /** Between the measures, and for the other functions: an order of magnitude, never presented as a measure. */
 const GUESSED: Record<string, number> = { "480p": 95, "512p": 100, "544p": 105, "672p": 135, "704p": 145, "928p": 260 };
+/** "Personne" took 288 s for 5 s at 768p on 29 December 2026, where "Objet" took 160 s. Applied to every size: a guess. */
+const PERSON_SHARE = 288 / 160;
 /** Loading the model does not depend on the clip; its share of the measures is itself a guess. */
 const LOADING_SECONDS = 60;
 
 export type Estimate = { seconds: number; usd: number; maxUsd: number; measured: boolean };
 export function estimateRender(mode: StudioMode, size: string, clipSeconds: number): Estimate | null {
-  const five = MEASURED[size] ?? GUESSED[size];
-  if (!five) return null;
+  const thing = MEASURED[size] ?? GUESSED[size];
+  if (!thing) return null;
+  const five = mode === "people" ? thing * PERSON_SHARE : thing;
   const { usdPerSecond } = ACCESS_ENGINES.simplijutsu;
   const seconds = Math.round(LOADING_SECONDS + (five - LOADING_SECONDS) * clipSeconds / 5);
   return {

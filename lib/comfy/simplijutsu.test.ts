@@ -55,6 +55,7 @@ describe("the price shown before a render", () => {
     expect(estimateRender("things", "768p", 5)).toMatchObject({ seconds: 160, measured: true });
     expect(estimateRender("things", "768p", 5)?.usd).toBeCloseTo(0.42, 2);
     for (const [mode, size, seconds] of [["people", "768p", 5], ["things", "768p", 10], ["things", "480p", 5]] as const) expect(estimateRender(mode, size, seconds)?.measured).toBe(false);
+    expect(estimateRender("people", "768p", 5)?.usd).toBeCloseTo(0.75, 2);
     expect(estimateRender("things", "", 5)).toBeNull();
   });
   it("exists for every mode and size, grows with the clip, and stays under the limit", () => {
