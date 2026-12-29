@@ -216,7 +216,7 @@ export function RemakePanel() {
 
         <section className={card}>
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <div><h2 className="font-medium">3. Images clés</h2><p className="mt-1 text-sm text-muted-foreground">Une image de face, et une de profil si la tête tourne. Évite une main devant le visage.</p></div>
+            <div><h2 className="font-medium">3. Images clés</h2><p className="mt-1 text-sm text-muted-foreground">Une image de face, et une de profil si la tête tourne. Évite une main devant le visage. Avant de valider, vérifie que les cheveux tombent du même côté sur toutes les images, sinon ils changent d&apos;épaule dans la vidéo.</p></div>
             <label className="text-sm">Outil de retouche<select value={provider} onChange={event => setProvider(event.target.value as Provider)} className={field}>{(Object.keys(PROVIDERS) as Provider[]).map(p => <option key={p} value={p} disabled={p === "modal" && !modalOpen}>{PROVIDERS[p].label}{p === "modal" && !modalOpen ? " (pas encore ouvert)" : ""}</option>)}</select></label>
           </div>
           <p className="text-xs text-muted-foreground">{PROVIDERS[provider].price}.{provider === "metaso" ? ` ${metasoUsed} faite${metasoUsed > 1 ? "s" : ""} depuis cette page, sur ${METASO_FREE_IMAGES} ; celles faites ailleurs comptent aussi.` : provider === "muapi" ? " Le prix exact figure sur ton compte MuAPI." : ""} {provider === "modal" ? "Repeindre toutes les images d'un coup ne démarre le GPU qu'une fois." : "Chaque clic demande une seule image."}</p>

@@ -10,7 +10,7 @@ export const METASO_FREE_IMAGES = 20;
 
 export const PROVIDERS = {
   metaso: { label: "Metaso · MiniMax-H3-Image", price: "Gratuit, 20 images par compte au total" },
-  modal: { label: "Ton Modal · MiniMax-H3-Image", price: "Un démarrage de GPU par clic, 1,56 $ au maximum ; coût habituel pas encore mesuré" },
+  modal: { label: "Ton Modal · MiniMax-H3-Image", price: "Un démarrage de GPU par clic, 1,56 $ au maximum ; environ 0,14 $ pour une image, 0,21 $ pour deux" },
   muapi: { label: "MuAPI · GPT Image 2", price: "Environ 0,09 crédit MuAPI par image" },
 } as const;
 export type Provider = keyof typeof PROVIDERS;
@@ -41,6 +41,9 @@ const oneLine = (value: unknown, max: number) => (typeof value === "string" ? va
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 const bare = (text: string) => text.replace(/[.\s]+$/, "");
 
+/** "a, b" becomes "no a, no b": a single "no" could be read as covering only the first item. */
+const without = (text: string) => bare(text).split(/,\s*/).filter(Boolean).map(item => `no ${item.replace(/^no\s+/i, "")}`).join(", ");
+
 /** Lenient reading (the page saves unfinished texts); `sceneProblems` says what is still missing. */
 export function parseScene(value: unknown, frames: number): Scene {
   const source = (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, unknown>;
@@ -69,7 +72,7 @@ export function buildPaintPrompt(scene: Scene, keyframe: Keyframe, photos: numbe
   const prompt = [
     `Edit <Picture 1>. Replace this person in <Picture 1>: ${bare(scene.replaced)}. The new person is the one shown in ${refs}, with exactly the same face as in ${refs}: ${bare(scene.character)}.`,
     `The new person wears ${bare(scene.outfit)}.`,
-    scene.remove ? `Nothing remains of the previous person: no ${bare(scene.remove)}.` : "",
+    scene.remove ? `Nothing remains of the previous person: ${without(scene.remove)}.` : "",
     `Pose, with exactly the same head angle as in <Picture 1>: ${sentence(keyframe.pose)}`,
     `Take only the identity and the hair from ${refs}, not the pose, light or background.`,
     `Keep everything else in <Picture 1> exactly identical: the position and size of the person in the frame, the shoulders, arms and hands, the camera angle, the light, the shadows, the colours and the background (${bare(scene.setting)}). Same framing, no crop and no zoom. Realistic photo with natural skin texture and visible pores.`,
@@ -99,7 +102,7 @@ ${pictures.map(p => `${p.name} (appears in [Shot 1]): reference - a frame of the
     `detailed_description:
 The target video is a realistic video with natural colours and natural skin texture.
 [Shot 1] <Subject 1> is in this setting: ${setting}. ${sentence(scene.action)} ${pictures.map(p => `At ${p.at} <Subject 1> is exactly as in ${p.name}: ${sentence(p.pose)}`).join(" ")}
-In every frame, from the first to the last, the person is this same <Subject 1> exactly as in ${all}${scene.remove ? `: no ${bare(scene.remove)}, no printed text and no logo at any moment` : ""}. Only this one person changes, and everything else stays as in <Video 1>.`,
+In every frame, from the first to the last, the person is this same <Subject 1> exactly as in ${all}${scene.remove ? `: ${without(scene.remove)}, no printed text and no logo at any moment` : ""}. Only this one person changes, and everything else stays as in <Video 1>.`,
     `overall_soundscape:
 The source soundtrack continues throughout${scene.sound ? `: ${sentence(scene.sound)}` : "."}`,
     `non_diegetic_music:
