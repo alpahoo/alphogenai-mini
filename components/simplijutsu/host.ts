@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { estimateRender, type RenderRequest, type StudioMode } from "@/lib/simplijutsu/config";
-import { prepareFaceCrop } from "@/components/studio/swap-uploads";
 import guides from "@/vendor/simplijutsu/guides.json";
 import { HOST_CONTRACT_VERSION, type Host, type Recipe, type RunInput } from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
 import type { StudioEngine } from "./engine";
@@ -12,20 +11,12 @@ const RECIPES_READY = { status: "ready", recipes: RECIPES };
 const CUTOUT_READY = { offered: true, installed: true, bytes: null, progress: null };
 const recipeOf = (mode: string) => RECIPES.find(recipe => recipe.mode === mode);
 
-/** The pictures of a run. Swapping a person with one portrait adds its face as the second view, as our own swap does. */
-export async function picturesFor(input: Pick<RunInput, "mode" | "pictures">, engine: StudioEngine, crop = prepareFaceCrop): Promise<string[]> {
-  const paths = input.pictures.map(picture => picture.path);
-  if (input.mode !== "people" || paths.length !== 1) return paths;
-  const portrait = await (await fetch(engine.mediaUrl(paths[0]))).blob();
-  const face = await crop(new File([portrait], paths[0].split("/").pop() ?? "portrait", { type: portrait.type }));
-  return [...paths, await engine.addFile(face)];
-}
-
-export async function requestFor(input: RunInput, engine: StudioEngine, crop = prepareFaceCrop): Promise<RenderRequest> {
+/** What is sent is what the page shows: no picture is added to the ones chosen. */
+export function requestFor(input: RunInput): RenderRequest {
   return {
     mode: input.mode as StudioMode,
     clip: { path: input.clip.path, start: input.clip.start, seconds: input.clip.seconds },
-    pictures: await picturesFor(input, engine, crop),
+    pictures: input.pictures.map(picture => picture.path),
     sentence: input.sentence,
     size: sizeOf(recipeOf(input.mode), input.size),
     parts: recipeOf(input.mode)?.passesFor(input.clip.seconds) ?? 1,
@@ -57,7 +48,7 @@ export function createHost(engine: StudioEngine, openGuide: (text: string) => vo
       return file && addPicture(file);
     },
     attachPicture: addPicture,
-    startRun: async input => ({ takeId: await engine.start(await requestFor(input, engine)) }),
+    startRun: async input => ({ takeId: await engine.start(requestFor(input)) }),
     useRun(takeId) {
       useEffect(() => { if (takeId) engine.watch(takeId); }, [takeId]);
       const read = () => takeId ? engine.getRun(takeId) : null;

@@ -17,10 +17,9 @@ describe("the studio host", () => {
   let engine: StudioEngine;
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.stubGlobal("fetch", async () => new Response(new Blob(["portrait"], { type: "image/png" })));
     engine = createSimulatedEngine({ runMs: 2_000 });
   });
-  afterEach(() => { engine.dispose(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+  afterEach(() => { engine.dispose(); vi.useRealTimers(); });
 
   it("answers their whole contract", () => {
     expect(() => contract.assertHost(createHost(engine, () => {}))).not.toThrow();
@@ -36,26 +35,21 @@ describe("the studio host", () => {
     expect(sizeOf(RECIPES[0], RECIPES[0].defaultSize)).toBe("768p");
   });
 
-  it("adds the face as second view for a person with one portrait, and only then", async () => {
-    const crop = vi.fn(async (file: File) => new File(["face"], `face-of-${file.name}`));
-    const one = await requestFor(input("people", ["a/luz.png"]), engine, crop);
-    expect(one.pictures).toHaveLength(2);
-    expect(one.pictures[1]).toMatch(/face-of-luz\.png$/);
-    expect(one).toMatchObject({ mode: "people", size: "768p", clip: { path: "clip", start: 1, seconds: 5 }, removeBackground: true });
-    expect((await requestFor(input("people", ["a", "b"]), engine, crop)).pictures).toEqual(["a", "b"]);
-    expect((await requestFor(input("things", ["a"]), engine, crop)).pictures).toEqual(["a"]);
-    expect(crop).toHaveBeenCalledTimes(1);
+  it("sends the chosen pictures and nothing else", () => {
+    const one = requestFor(input("people", ["a/luz.png"]));
+    expect(one).toMatchObject({ mode: "people", pictures: ["a/luz.png"], size: "768p", clip: { path: "clip", start: 1, seconds: 5 }, removeBackground: true });
+    expect(requestFor(input("people", ["a", "b"])).pictures).toEqual(["a", "b"]);
   });
 
   it("follows the parts of a long clip", async () => {
     const long = input("things", ["a"]); long.clip.seconds = 12;
-    const id = await engine.start(await requestFor(long, engine));
+    const id = await engine.start(requestFor(long));
     vi.advanceTimersByTime(1_200);
     expect(engine.getRun(id)).toMatchObject({ pass: 2, passes: 2, status: "running" });
   });
 
   it("simulates a run to its end, giving back the clip", async () => {
-    const id = await engine.start(await requestFor(input("things", ["a"]), engine));
+    const id = await engine.start(requestFor(input("things", ["a"])));
     expect(engine.getRun(id)?.status).toBe("queued");
     expect(engine.getRun(id)).toBe(engine.getRun(id));
     vi.advanceTimersByTime(800);
@@ -65,7 +59,7 @@ describe("the studio host", () => {
   });
 
   it("stops a cancelled run for good", async () => {
-    const id = await engine.start(await requestFor(input("things", ["a"]), engine));
+    const id = await engine.start(requestFor(input("things", ["a"])));
     await engine.cancel(id);
     vi.advanceTimersByTime(5_000);
     expect(engine.getRun(id)?.status).toBe("cancelled");

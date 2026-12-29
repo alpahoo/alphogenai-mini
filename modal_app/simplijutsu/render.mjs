@@ -10,19 +10,9 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-/** The character swap version already approved for our own swap, in place of their v1. */
-export const CHARACTER_LORA = { from: 'h3_character_swap_pro4500_1000.safetensors', to: 'h3_character_swap_v1.5.safetensors' };
 const REPORT_MS = 5000;
 
 const coded = (code, message = code) => Object.assign(new Error(message), { code });
-
-/** Their workflow templates, as they are but for the character swap's file, which is written inside the people one. */
-export async function template(getText, path) {
-  const text = await getText(path);
-  if (!path.endsWith('/video_simplijutsu_people.json')) return text;
-  if (!text.includes(CHARACTER_LORA.from)) throw coded('SIMPLIJUTSU_TEMPLATE_CHANGED');
-  return text.replaceAll(CHARACTER_LORA.from, CHARACTER_LORA.to);
-}
 
 /** The fields of a job as the input their editor gives its host (hostContract.mjs RunInput). */
 export function runInput(job, recipe, shape) {
@@ -65,8 +55,8 @@ export async function render(root, job, { report = () => {}, now = Date.now, ...
   const recipe = recipes.find((r) => r.mode === job.mode);
   if (!recipe) throw coded('MODE_NOT_SUPPORTED');
 
-  const comfy = createComfyApi(connection);
-  const api = { ...comfy, getText: (path) => template(comfy.getText, path) };
+  // Their graphs reach ComfyUI untouched: they are tuned as a whole, their character swap version included.
+  const api = createComfyApi(connection);
   const clientId = 'alphogen';
   const watcher = createPromptWatcher({ api, clientId });
   const objectInfo = createObjectInfoReader(() => api.objectInfo());

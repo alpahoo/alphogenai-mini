@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHARACTER_LORA, runInput, template } from "@/modal_app/simplijutsu/render.mjs";
+import { runInput } from "@/modal_app/simplijutsu/render.mjs";
 import { RECIPES } from "./recipes";
 
 const recipe = { id: "simplijutsu-people", range: { min: 4, max: 30 }, slots: 2, sizes: [{ index: 4, label: "768p (native)" }] };
@@ -26,13 +26,6 @@ describe("the job of our page, given to SimpliJutsu's own code", () => {
     ["INVALID_SEED", { seed: null }],
   ])("refuses with %s", (code, change) => {
     expect(() => runInput({ ...job, ...change }, recipe, shape)).toThrow(expect.objectContaining({ code }));
-  });
-
-  it("uses the approved character swap, in their people graph only", async () => {
-    const theirs = async () => `"lora_name": "${CHARACTER_LORA.from}"`;
-    expect(await template(theirs, "/simplijutsu/api/workflow/video_simplijutsu_people.json")).toBe(`"lora_name": "${CHARACTER_LORA.to}"`);
-    expect(await template(theirs, "/simplijutsu/api/workflow/video_simplijutsu_things.json")).toContain(CHARACTER_LORA.from);
-    await expect(template(async () => "{}", "/simplijutsu/api/workflow/video_simplijutsu_people.json")).rejects.toMatchObject({ code: "SIMPLIJUTSU_TEMPLATE_CHANGED" });
   });
 
   it("knows the same modes as the page", () => {

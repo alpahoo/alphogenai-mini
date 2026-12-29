@@ -11,6 +11,8 @@ Closed by default: without `COMFY_SIMPLIJUTSU_ENABLED=true` the page is a simula
 One press = one render: the same key never starts a second one, and an unclear start is cancelled. Cancelling marks the run
 at once; the engine checks every 3 s and stops the GPU. Seconds already used are counted.
 Prices are estimates from GPU seconds. Only "Objet", 5 s, at 608p, 768p and 1088p was measured (29 Dec 2026).
+"Personne" took 288 s for 5 s at 768p that day, with settings since removed: our character swap v1.5 and an added face crop.
+It kept the source face. "Personne" now runs their graph, weights and pictures unchanged; that setup has not been rendered here yet.
 Files: 60 MB each (bucket limit). Sent files stay in private storage after a render is deleted, as for Model Jutsu.
 
 ## Opening it, in this order

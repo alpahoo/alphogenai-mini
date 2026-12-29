@@ -33,7 +33,7 @@ COMFY_DIR, COMFY_URL = "/root/ComfyUI", "http://127.0.0.1:8188"
 NODES_DIR = f"{COMFY_DIR}/custom_nodes"
 STUDIO_DIR = f"{NODES_DIR}/SimpliJutsu"
 DRIVER_DIR = "/root/driver"
-MODELS_DIR, SITE_MODELS_DIR = "/models", "/site-models"
+MODELS_DIR = "/models"
 MODEL_FOLDERS = ("diffusion_models", "text_encoders", "vae", "loras", "checkpoints", "geometry_estimation", "background_removal")
 # The versions SimpliJutsu names in its pack.
 PACKS = (
@@ -53,9 +53,7 @@ BROKER_TIMEOUT_SECONDS = START_WINDOW_SECONDS + EXECUTOR_TIMEOUT_SECONDS + 2 * T
 app = modal.App("alphogenai-simplijutsu")
 # The 103 GB already checked for the trial installation: read, never copied nor written.
 volume = modal.Volume.from_name("simplijutsu-models", environment_name="main")
-# AlphoGen's own weights, for the approved character swap (render.mjs CHARACTER_LORA).
-site_volume = modal.Volume.from_name("alphogenai-comfy-models")
-WEIGHTS = {MODELS_DIR: volume.with_mount_options(read_only=True), SITE_MODELS_DIR: site_volume.with_mount_options(read_only=True)}
+WEIGHTS = {MODELS_DIR: volume.with_mount_options(read_only=True)}
 
 image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -90,8 +88,7 @@ def start_comfy(*flags: str):
     import requests
 
     config = Path("/root/simplijutsu_paths.yaml")
-    config.write_text(f"studio:\n  base_path: {MODELS_DIR}\n" + "".join(f"  {name}: {name}\n" for name in MODEL_FOLDERS)
-                      + f"site:\n  base_path: {SITE_MODELS_DIR}\n  loras: loras\n", encoding="utf-8")
+    config.write_text(f"studio:\n  base_path: {MODELS_DIR}\n" + "".join(f"  {name}: {name}\n" for name in MODEL_FOLDERS), encoding="utf-8")
     proc = subprocess.Popen(["python", "main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch",
                              "--extra-model-paths-config", str(config), *flags], cwd=COMFY_DIR)
     for _ in range(240):
@@ -309,7 +306,7 @@ def check(save: str = ""):
         print("OK", name, f"{len(video)} bytes in {seconds} s", progress[-1], path)
     print("cancelled in the middle:", cancelled.get())
     for name, answer in graphs.get().items():
-        print("OK" if "result" in answer else "FAILED", name, "" if "result" in answer else json.dumps(answer)[:1500])
+        print("OK" if "result" in answer else "FAILED", name, json.dumps(answer)[:1500] if "result" not in answer or name.endswith(("768p", "704p")) else "")
 
 
 @app.function(image=image, cpu=4, memory=4096, timeout=300, region=REGION)
