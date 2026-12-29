@@ -11,6 +11,7 @@ import {
   Images,
   Paintbrush,
   Podcast,
+  Replace,
   Shield,
   Sparkles,
   UserRoundCog,
@@ -20,6 +21,7 @@ import {
 
 const NAV_ITEMS = [
   { href: "/admin/studio", label: "Studio", icon: Sparkles },
+  { href: "/admin/studio/replace", label: "Studio Remplacer", icon: Replace },
   { href: "/admin/studio/modeljutsu", label: "Model Jutsu", icon: Sparkles },
   { href: "/admin/studio/remake", label: "Viggle Remake", icon: Sparkles },
   { href: "/admin", label: "Dashboard", icon: BarChart3 },

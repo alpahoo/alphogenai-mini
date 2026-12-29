@@ -8,7 +8,7 @@ import { resolveModelJutsu } from "./modeljutsu";
  * Admin template registry. Each entry names its runtime, its server binder and its admission path.
  * H3 keeps its original binder and SQL admission. New runtimes use the generic runtime gate.
  */
-export type TemplateSlug = "minimax-h3" | "moss-image" | "modeljutsu" | "viggle-remake";
+export type TemplateSlug = "minimax-h3" | "moss-image" | "modeljutsu" | "viggle-remake" | "simplijutsu";
 
 export interface ResolvedRun {
   graph: Graph; hash: string; params: Record<string, string | number>;
@@ -43,6 +43,11 @@ export const TEMPLATES: Record<TemplateSlug, TemplateEntry> = {
     runtime: "viggle-remake@1", enabledEnv: "COMFY_REMAKE_ENABLED", admission: "runtime_gate",
     resolve: () => { throw new InputError("Use the Viggle Remake page to start this render"); },
   },
+  "simplijutsu": {
+    // Its long clips need their own deadline: /api/admin/simplijutsu/runs is the only way in.
+    runtime: "simplijutsu-video@1", enabledEnv: "COMFY_SIMPLIJUTSU_ENABLED", admission: "runtime_gate",
+    resolve: () => { throw new InputError("Use the Studio Remplacer page to start this render"); },
+  },
 };
 
 export function templateFor(slug: unknown): TemplateSlug | null {
@@ -54,5 +59,6 @@ export function slugForTemplateVersion(version: string | null | undefined): Temp
   if (version?.startsWith("moss-image@")) return "moss-image";
   if (version?.startsWith("modeljutsu@")) return "modeljutsu";
   if (version?.startsWith("viggle-remake@")) return "viggle-remake";
+  if (version?.startsWith("simplijutsu@")) return "simplijutsu";
   return "minimax-h3";
 }

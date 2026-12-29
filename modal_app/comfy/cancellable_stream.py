@@ -55,7 +55,7 @@ async def cancel_call(call_id: str):
     await modal.FunctionCall.from_id(call_id).cancel.aio(terminate_containers=True)
 
 
-async def collect_stream(function, job, save_call_id, start_window: float, total_timeout: float):
+async def collect_stream(function, job, save_call_id, start_window: float, total_timeout: float, on_progress=None):
     """Submit once (never retried), wait for a bounded start, receive the output, always stop the worker."""
     loop = asyncio.get_running_loop()
     started_at = loop.time()
@@ -78,7 +78,7 @@ async def collect_stream(function, job, save_call_id, start_window: float, total
                 if not isinstance(header, dict) or header.get("call_id") != call_id:
                     raise ValueError("INVALID_EXECUTOR_HANDLE")
                 started = True
-                return await receive_output(stream)
+                return await receive_output(stream, on_progress)
         except TimeoutError as error:
             if str(error) == "EXECUTOR_START_EXPIRED":
                 started = False

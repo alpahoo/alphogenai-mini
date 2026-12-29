@@ -1,0 +1,380 @@
+{
+  "announce": {
+    "installDone": "The models are installed. You can run on this PC."
+  },
+  "banner": {
+    "cutsBody": "SimpliJutsu works best on one continuous shot.",
+    "cutsMany": "{{count}} hard cuts in the selection",
+    "cutsOne": "1 hard cut in the selection",
+    "dismiss": "Dismiss",
+    "failedBody": "Try again, or check the Downloads and the engine.",
+    "failedTitle": "The run stopped at part {{part}} of {{parts}}",
+    "failedTitleNoPart": "The run stopped",
+    "failedTitlePart": "The run stopped at part {{part}}",
+    "keepCuts": "Keep the cuts",
+    "lostBody": "SimpliJutsu lost track of this run. If it is still going, its result will appear in your Gallery. Your inputs are still here.",
+    "lostTitle": "The last run was lost",
+    "oomBody": "Try a shorter selection or a smaller size.",
+    "oomBodyCloud": "Try a shorter selection or a smaller size, or run it in the cloud.",
+    "oomTitle": "Not enough video memory for this size",
+    "otherClip": "Choose another clip",
+    "runCloud": "Run in the cloud",
+    "shortBody": "Clips need at least 4 s. Choose a longer clip of the same shot.",
+    "shortTitle": "This clip is {{seconds}} s long",
+    "trimLongest": "Trim to the longest shot",
+    "trimTen": "Trim to {{seconds}} s",
+    "tryAgain": "Try again",
+    "useSize": "Use {{size}}"
+  },
+  "clip": {
+    "couldNotRead": "This clip could not be read. Try an MP4 or MOV file."
+  },
+  "clipbar": {
+    "cutsMany": "{{count}} hard cuts",
+    "cutsOne": "1 hard cut",
+    "landscape": "Landscape",
+    "portrait": "Portrait",
+    "replace": "Replace clip",
+    "soundKept": "Original sound kept",
+    "soundNew": "New sound for the new scene",
+    "soundNone": "This clip has no sound"
+  },
+  "compare": {
+    "after": "After",
+    "before": "Before",
+    "handle": "Drag to compare before and after",
+    "switchCompare": "Compare",
+    "pause": "Pause",
+    "play": "Play",
+    "soundOff": "Turn the sound off",
+    "soundOn": "Turn the sound on",
+    "takeOnly": "Take only",
+    "view": "Player view"
+  },
+  "consent": {
+    "check": "I understand and agree.",
+    "confirm": "Confirm",
+    "lead": "SimpliJutsu changes who or what is in a video.",
+    "other": "Use another clip",
+    "rules": {
+      "adults": "A real person may only be shown if they are an adult who agreed to it.",
+      "noDeception": "Never use the result to make people believe a real person did something they did not do.",
+      "rights": "Only use clips and pictures you made or have the right to use."
+    },
+    "title": "Before you start"
+  },
+  "credit": {
+    "madeWith": "Made with {{name}}"
+  },
+  "download": {
+    "inGallery": "This take is in your Gallery. Save it from there."
+  },
+  "drop": {
+    "usePicker": "Use the button to choose the file. SimpliGen cannot take a file dropped from Explorer yet."
+  },
+  "dropzone": {
+    "browse": "Choose a clip",
+    "hint": "MP4 or MOV. You choose the part to change after it loads.",
+    "reading": "Reading your clip",
+    "title": "Drop a clip here"
+  },
+  "empty": {
+    "whatYouCanMake": "What you can make"
+  },
+  "estimate": {
+    "many": "Made in {{count}} parts of about {{seconds}} s of video each, {{time}} per part on your {{gpu}}",
+    "one": "Made in one part, {{time}} on your {{gpu}}",
+    "empty": "The estimate shows once a clip is in.",
+    "install": "Install the SimpliJutsu models to run on this PC.",
+    "oneHere": "Made in one part, {{time}} on this PC",
+    "manyHere": "Made in {{count}} parts of about {{seconds}} s of video each, {{time}} per part on this PC"
+  },
+  "guide": {
+    "missing": "There is no prompt guide for this mode yet."
+  },
+  "header": {
+    "tagline": "Change what is in a clip. Keep how it moves.",
+    "title": "SimpliJutsu"
+  },
+  "live": {
+    "partDone": "Part {{part}} of {{parts}} done",
+    "runFailed": "The run stopped at part {{part}}",
+    "runFailedNoPart": "The run stopped",
+    "takeReady": "Your take is ready"
+  },
+  "modeCards": {
+    "label": "Choose what to do",
+    "motion": {
+      "body": "Bring a picture to life with the moves of your clip."
+    },
+    "people": {
+      "body": "Put a new character in place of someone in the clip."
+    },
+    "restyle": {
+      "body": "Restyle the clip from a picture, keep its movement and layout."
+    },
+    "things": {
+      "body": "Turn one thing into another, with the same motion."
+    }
+  },
+  "modeSwitch": {
+    "label": "What do you want to do?"
+  },
+  "modes": {
+    "motion": {
+      "example": "a knight walks down a sunny medieval street",
+      "help": "Say where they are and what it looks like. The moves come from your clip.",
+      "label": "Motion Transfer",
+      "missingPicture": "Add a picture of your character",
+      "missingSentence": "Say where they are",
+      "placeholder": "For example: walks down a busy city street",
+      "slotHint": "A picture of your character. Its place and style come along; on a plain background, say where they are.",
+      "slots": {
+        "character": {
+          "label": "Character"
+        }
+      },
+      "stepPictures": "Your character",
+      "stepSentence": "Where they are"
+    },
+    "people": {
+      "example": "the man in the green cap with the backpack",
+      "help": "Describe them by what they wear, not by name.",
+      "label": "Swap a Person",
+      "missingPicture": "Add a picture of the new character",
+      "missingSentence": "Say which person to replace, by how they look",
+      "placeholder": "For example: the woman with the headphones",
+      "slotHint": "Full body on a plain background, or a sheet with front, back and face.",
+      "slots": {
+        "character": {
+          "label": "Character"
+        },
+        "second": {
+          "label": "Second view"
+        }
+      },
+      "stepPictures": "New character",
+      "stepSentence": "Who to replace"
+    },
+    "restyle": {
+      "example": "a knight walks",
+      "help": "A few words are enough. The clip's movement and layout stay, the look comes from your picture.",
+      "label": "Restyle a Clip",
+      "missingPicture": "Add a picture of the new look",
+      "missingSentence": "Describe the finished scene",
+      "placeholder": "For example: a knight walks through a snowy forest at dusk",
+      "slotHint": "A picture of the look you want: a style, a character or a place.",
+      "slots": {
+        "look": {
+          "label": "New look"
+        }
+      },
+      "stepPictures": "New look",
+      "stepSentence": "The finished scene"
+    },
+    "things": {
+      "example": "the white coffee mug next to the phone",
+      "help": "Describe it by how it looks and where it is.",
+      "label": "Swap a Thing",
+      "missingPicture": "Add a picture of the new thing",
+      "missingSentence": "Say which thing to replace, by how it looks",
+      "placeholder": "For example: the white mug on the desk",
+      "slotHint": "One clear picture, on a plain background.",
+      "slots": {
+        "second": {
+          "label": "Second view"
+        },
+        "thing": {
+          "label": "New thing"
+        }
+      },
+      "stepPictures": "New thing",
+      "stepSentence": "What to replace"
+    }
+  },
+  "notice": {
+    "busy": "SimpliGen is still busy with another clip action. Wait a moment, then try again.",
+    "copied": "Copied",
+    "copy": "Copy",
+    "details": "Details",
+    "hostTimeout": "SimpliGen did not answer in time. Try again in a moment.",
+    "mediaFailed": "SimpliGen could not read or cut this clip. Try another file.",
+    "needsClick": "SimpliGen needs a click for that. Press the button yourself to continue.",
+    "noLocalPath": "This mode cannot run on this PC.",
+    "notInstalled": "The models for this mode are not installed yet. Install them first, then run again.",
+    "pluginUpdated": "SimpliJutsu was just updated. Press Run again.",
+    "removeBackgroundDownloadStopped": "The background removal download stopped. Run again to try once more, or turn off Remove background.",
+    "removeBackgroundFailed": "The background could not be removed. Turn off Remove background to use the picture as it is.",
+    "selected": "Selected, press Ctrl+C",
+    "storageFull": "SimpliJutsu's file area is full. Remove old results, then try again.",
+    "tooLarge": "This file is too large. Try a smaller one.",
+    "tooMany": "That was too many requests at once. Wait a moment, then try again."
+  },
+  "page": {
+    "couldNotOpen": "SimpliJutsu could not open. Close it and open it again."
+  },
+  "panel": {
+    "clipRange": "Clips of {{min}} to {{max}} s",
+    "greenScreen": "My clip is on a green screen",
+    "label": "Inputs",
+    "lockNote": "Inputs are locked while this runs.",
+    "removeBackground": "Remove background",
+    "removeBackgroundSize": "Remove background, {{size}} one-time download",
+    "removeBackgroundDownloading": "Remove background, downloading {{percent}}%"
+  },
+  "picture": {
+    "couldNotAdd": "This picture could not be added. Try a PNG, JPG or WebP file."
+  },
+  "player": {
+    "clip": "Your clip"
+  },
+  "progress": {
+    "cancel": "Cancel",
+    "cloudKeeps": "Runs on SimpliGen Cloud, you can leave the studio",
+    "done": "Done",
+    "joining": "Joining the parts",
+    "keepsGoing": "Running on this PC. You can leave the studio, it keeps going.",
+    "leftAbout": "About {{min}} min left",
+    "leftAboutHours": "About {{h}} h {{min}} min left",
+    "lost": "SimpliJutsu lost track of this run",
+    "part": "Part {{part}} of {{parts}}",
+    "queued": "Waiting in the queue",
+    "single": "Making your video"
+  },
+  "quality": {
+    "full": "Full quality"
+  },
+  "reason": {
+    "addClip": "Add a clip to start",
+    "consent": "Confirm the permission for this clip first",
+    "describeWho": "Say which person to replace, by how they look",
+    "loadingRecipes": "Getting the studio ready",
+    "checkingModels": "Checking the model files. The first time can take a few minutes.",
+    "noRecipe": "This mode is not available yet. Try again later.",
+    "running": "A run is going",
+    "tooShort": "This clip is too short: clips need at least 4 s"
+  },
+  "run": {
+    "couldNotStart": "The run could not start. Try again, or check the Downloads and the engine.",
+    "couldNotStop": "The run could not be stopped. Try the Queue.",
+    "local": "Run on this PC",
+    "starting": "Starting",
+    "running": "Running",
+    "runningPart": "Running, part {{part}} of {{parts}}",
+    "leaveNote": "You can leave the studio while it runs."
+  },
+  "running": {
+    "queued": "Waiting in the queue"
+  },
+  "sentence": {
+    "example": "Example",
+    "guide": "Guide",
+    "limit": "You reached the limit of {{max}} characters.",
+    "nearLimit": "Close to the limit of {{max}} characters."
+  },
+  "settings": {
+    "length": "{{seconds}} s",
+    "quality": "Quality",
+    "size": "Size",
+    "title": "Settings"
+  },
+  "slot": {
+    "add": "Add a picture",
+    "addNamed": "Add a picture: {{label}}",
+    "adding": "Adding",
+    "dropHere": "or drop it here",
+    "dropToAdd": "Drop to add",
+    "optional": "Optional",
+    "remove": "Remove picture"
+  },
+  "sources": {
+    "allCharacters": "All characters",
+    "chooseCharacter": "Choose a character",
+    "lookView": "{{look}}: {{view}}",
+    "myCharacters": "My characters",
+    "picturesOf": "Pictures of {{name}}",
+    "portrait": "Portrait",
+    "viewFullBodyBack": "full body, back",
+    "viewFullBodyFront": "full body, front",
+    "viewFullBodySide": "full body, side",
+    "viewPortraitFront": "face, front",
+    "viewPortraitSide": "face, side",
+    "fromCast": "From your cast"
+  },
+  "stage": {
+    "label": "Clip"
+  },
+  "take": {
+    "cloud": "Cloud",
+    "kept": "Kept",
+    "local": "This PC",
+    "running": "Making"
+  },
+  "takes": {
+    "actions": "Selected take",
+    "delete": "Delete this take",
+    "download": "Download",
+    "facts": "{{where}} · {{seconds}} s",
+    "gallery": "Gallery",
+    "keep": "Keep",
+    "kept": "Kept",
+    "label": "Take {{n}}",
+    "runAgain": "New variation",
+    "sendTo": "Send to",
+    "title": "Takes",
+    "videoStudio": "Video Studio"
+  },
+  "time": {
+    "aboutHoursMinutes": "about {{h}} h {{min}} min",
+    "aboutMinutes": "about {{min}} min"
+  },
+  "toast": {
+    "close": "Close",
+    "deletedNamed": "Take {{n}} deleted",
+    "undo": "Undo"
+  },
+  "trim": {
+    "altHint": "Hold Alt to drag freely",
+    "end": "Trim end",
+    "lockedNote": "Locked while it runs",
+    "longer": "One second longer",
+    "oneSecond": "1 s",
+    "partTag": "Part {{part}}",
+    "playSelection": "Play selection",
+    "rangeText": "{{start}} to {{end}}",
+    "selected": "{{seconds}} s selected",
+    "selection": "Selection: drag to move it along the clip, or use the arrow keys",
+    "shorter": "One second shorter",
+    "snap": "Snap to whole seconds, the clip's ends and cuts",
+    "snapLabel": "Snap",
+    "snapOff": "Snapping is off. Click to snap to whole seconds, the clip's ends and cuts.",
+    "snapOn": "Snapping to whole seconds, the clip's ends and cuts. Hold Alt to drag freely.",
+    "start": "Trim start",
+    "stopSelection": "Stop",
+    "trackHint": "Click or drag to see a moment. Ctrl and scroll to zoom, Shift and scroll to move along the clip.",
+    "wholeClip": "Whole clip"
+  },
+  "cloud": {
+    "notAvailable": "Cloud is not available for this preset."
+  },
+  "version": {
+    "simpligenOld": "SimpliJutsu needs SimpliGen {{min}} or later. You have {{version}}. Update SimpliGen from its About page.",
+    "comfyOld": "SimpliJutsu needs ComfyUI {{min}} or later. You have {{version}}. Update ComfyUI, then restart it."
+  },
+  "comfy": {
+    "estimateSetup": "Add what is missing, listed below, to run on this PC.",
+    "updateOld": "Update ComfyUI to {{min}} or later, then restart it.",
+    "updateMissing": "This ComfyUI does not have these nodes: {{classes}}. Update ComfyUI, then restart it.",
+    "packNeeded": "Node pack needed:",
+    "packHint": "Add it with ComfyUI Manager or from its page, then restart ComfyUI.",
+    "install": "Install, {{size}}",
+    "installNoSize": "Install",
+    "installingFile": "Installing file {{n}} of {{count}}",
+    "installingPercent": "Installing file {{n}} of {{count}}, {{percent}}%",
+    "cancel": "Cancel",
+    "installError": "The install stopped: {{message}}",
+    "tryAgain": "Try again",
+    "byHand": "Some models cannot be downloaded from here. Put them in ComfyUI's models folder by hand: {{names}}.",
+    "checkFailed": "SimpliJutsu could not check this recipe in ComfyUI."
+  }
+}

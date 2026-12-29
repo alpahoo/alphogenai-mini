@@ -33,8 +33,12 @@ def output_frames(result):
         yield raw[offset:offset + CHUNK_BYTES]
 
 
-async def receive_output(stream):
+async def receive_output(stream, on_progress=None):
     metadata = await anext(stream)
+    # A long render may say how far it is before its file. Only the runtimes that ask for it accept such frames.
+    while on_progress and isinstance(metadata, dict) and set(metadata) == {"progress"}:
+        on_progress(metadata["progress"])
+        metadata = await anext(stream)
     if not isinstance(metadata, dict):
         raise ValueError("INVALID_OUTPUT_HEADER")
     kind = metadata.get("kind", "mp4")

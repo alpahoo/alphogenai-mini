@@ -4,10 +4,11 @@ import { centsToUsd, usdToCents } from "./money";
 import { gateBlockers } from "./gate-blockers";
 
 export const privateHeaders = { "Cache-Control": "private, no-store", "Vary": "Cookie" };
-/** Each Modal app has its own address. Viggle Remake shares Model Jutsu's secret: same administrator, same kind of work. */
+/** Each Modal app has its own address. Viggle Remake and Studio Remplacer share Model Jutsu's secret: same administrator, same kind of work. */
 export function dispatchTarget(runtime?: string): { url?: string; secret?: string } {
   if (runtime === "modeljutsu-video@1") return { url: process.env.MODELJUTSU_DISPATCH_URL, secret: process.env.MODELJUTSU_DISPATCH_SECRET };
   if (runtime === "viggle-remake@1") return { url: process.env.REMAKE_DISPATCH_URL, secret: process.env.MODELJUTSU_DISPATCH_SECRET };
+  if (runtime === "simplijutsu-video@1") return { url: process.env.SIMPLIJUTSU_DISPATCH_URL, secret: process.env.MODELJUTSU_DISPATCH_SECRET };
   return { url: process.env.COMFY_DISPATCH_URL, secret: process.env.COMFY_DISPATCH_SECRET };
 }
 export async function dispatchRun(runId: string, runtime?: string) {
