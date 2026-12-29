@@ -51,8 +51,15 @@ describe("Remake texts", () => {
   it("asks for a side view when the head turns, and for the jewellery to remove", () => {
     const text = sceneInstructions(243);
     expect(text).toContain("exactly 2 keyframes");
-    expect(text).toContain("jewellery");
+    expect(text).toContain("earrings");
     expect(text).toMatch(/"frame": N.*"frame": M/);
+  });
+  it("drops the traps seen in real answers: hair alone, and the outfit of the wrong person", () => {
+    const read = (over: Partial<Scene>) => parseSceneReply(JSON.stringify({ ...scene, ...over }), 243);
+    expect(read({ outfit: "a white t-shirt", remove: "hair, no olive green t-shirt., earrings" })).toMatchObject({ outfit: "a white t-shirt", remove: "olive green t-shirt, earrings" });
+    const copied = read({ outfit: "an olive green crew neck t-shirt", remove: "straight brown hair, olive green t-shirt" });
+    expect(copied.outfit).toBe("");
+    expect(sceneProblems(copied)).toContain("sa tenue");
   });
   it("counts time like the engine", () => {
     expect([timecode(0), timecode(74), timecode(243)]).toEqual(["00:00.000", "00:03.083", "00:10.125"]);
