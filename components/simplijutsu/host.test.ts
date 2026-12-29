@@ -4,7 +4,7 @@ import * as contract from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
 import { MODES } from "@/vendor/simplijutsu/src/editor/model/modes.mjs";
 import type { StudioEngine } from "./engine";
 import { createHost, requestFor } from "./host";
-import { RECIPES, sizeOf } from "./recipes";
+import { RECIPES, estimatedMinutes, sizeOf } from "./recipes";
 import { createSimulatedEngine } from "./simulated-engine";
 import { createTexts } from "./texts";
 
@@ -26,9 +26,13 @@ describe("the studio host", () => {
     expect(() => contract.assertHost(createHost(engine, () => {}))).not.toThrow();
   });
 
-  it("offers the four functions, 5 seconds at most", () => {
+  it("offers the four functions with their own lengths and parts", () => {
     expect(RECIPES.map(recipe => recipe.mode)).toEqual(Object.keys(MODES));
-    for (const recipe of RECIPES) expect(recipe.range).toEqual({ min: 4, max: 5 });
+    expect(RECIPES.map(recipe => recipe.range.max)).toEqual([30, 30, 10, 30]);
+    // From 4 to 30 s, as @simpligen/workflow-core 0.4.2 plans it.
+    const parts = Array.from({ length: 27 }, (_, i) => RECIPES[0].passesFor(i + 4)).join("");
+    expect(parts).toBe("111111222233333444445555566");
+    expect(RECIPES[2].passesFor(10)).toBe(1);
     expect(sizeOf(RECIPES[0], RECIPES[0].defaultSize)).toBe("768p");
   });
 
@@ -43,12 +47,28 @@ describe("the studio host", () => {
     expect(crop).toHaveBeenCalledTimes(1);
   });
 
+  it("estimates only what was measured, once per part", () => {
+    const things = RECIPES[1];
+    expect(estimatedMinutes(things, "768p", 5)).toBe(2.7);
+    expect(estimatedMinutes(things, "768p", 9)).toBeNull();
+    expect(estimatedMinutes(things, "768p", 10)).toBe(5.4);
+    expect(estimatedMinutes(things, "480p", 5)).toBeNull();
+    expect(estimatedMinutes(RECIPES[0], "768p", 5)).toBeNull();
+  });
+
+  it("follows the parts of a long clip", async () => {
+    const long = input("things", ["a"]); long.clip.seconds = 12;
+    const id = await engine.start(await requestFor(long, engine));
+    vi.advanceTimersByTime(1_200);
+    expect(engine.getRun(id)).toMatchObject({ pass: 2, passes: 2, status: "running" });
+  });
+
   it("simulates a run to its end, giving back the clip", async () => {
     const id = await engine.start(await requestFor(input("things", ["a"]), engine));
     expect(engine.getRun(id)?.status).toBe("queued");
     expect(engine.getRun(id)).toBe(engine.getRun(id));
     vi.advanceTimersByTime(800);
-    expect(engine.getRun(id)).toMatchObject({ status: "running", chunkProgress: 40, cancellable: true });
+    expect(engine.getRun(id)).toMatchObject({ status: "running", pass: 1, chunkProgress: 40, cancellable: true });
     vi.advanceTimersByTime(2_000);
     expect(engine.getRun(id)).toMatchObject({ status: "done", resultPath: "clip" });
   });
@@ -73,7 +93,7 @@ describe("the studio texts", () => {
 
   it("speak French and fill in values", () => {
     const t = createTexts(true);
-    expect(t("panel.clipRange", "", { min: 4, max: 5 })).toBe("Extrait de 4 à 5 s, à choisir dans le clip");
+    expect(t("panel.clipRange", "", { min: 4, max: 30 })).toMatch(/4.*30 s/);
     expect(t("takes.keep")).toBe("Conserver");
     expect(t("unknown.key", "fallback")).toBe("fallback");
   });

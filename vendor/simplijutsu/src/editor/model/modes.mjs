@@ -1,4 +1,3 @@
-// Changed for AlphoGen, see UPSTREAM.md.
 // The four modes of the SimpliJutsu Studio. Pure data: every string is an
 // i18n key under `modes.<id>.*` in the pages/simplijutsu namespace.
 
@@ -58,7 +57,7 @@ export const MODES = Object.freeze({
     fallbackLabel: 'Swap a Person',
     sound: 'kept',
     slots: [['character', true, true, 'Character'], ['second', false, true, 'Second view']],
-    range: { min: 4, max: 5 },
+    range: { min: 4, max: 30 },
     compareStart: 37,
     greenScreen: true,
     removesBackground: true,
@@ -80,7 +79,7 @@ export const MODES = Object.freeze({
     fallbackLabel: 'Swap a Thing',
     sound: 'kept',
     slots: [['thing', true, false, 'New thing'], ['second', false, false, 'Second view']],
-    range: { min: 4, max: 5 },
+    range: { min: 4, max: 30 },
     compareStart: 74,
     greenScreen: false,
     removesBackground: true,
@@ -99,7 +98,7 @@ export const MODES = Object.freeze({
     fallbackLabel: 'Restyle a Clip',
     sound: 'new',
     slots: [['look', true, true, 'New look']],
-    range: { min: 4, max: 5 },
+    range: { min: 4, max: 10 },
     compareStart: 50,
     greenScreen: false,
     removesBackground: false,
@@ -118,7 +117,7 @@ export const MODES = Object.freeze({
     fallbackLabel: 'Motion Transfer',
     sound: 'kept',
     slots: [['character', true, true, 'Character']],
-    range: { min: 4, max: 5 },
+    range: { min: 4, max: 30 },
     compareStart: 37,
     greenScreen: false,
     removesBackground: false,

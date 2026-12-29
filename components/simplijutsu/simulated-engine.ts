@@ -1,4 +1,5 @@
 import type { RunState } from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
+import { partsOf } from "@/vendor/simplijutsu/src/shared/runProgress.mjs";
 import { createListeners, runState, type StudioEngine } from "./engine";
 
 const STEP_MS = 400;
@@ -24,14 +25,14 @@ export function createSimulatedEngine({ runMs = 10_000 } = {}): StudioEngine {
     async start(request) {
       const id = crypto.randomUUID();
       const startedAt = Date.now();
-      put(id, runState({ status: "queued", cancellable: true }));
+      put(id, runState({ status: "queued", passes: request.parts, cancellable: true }));
       timers.set(id, setInterval(() => {
         const elapsedMs = Date.now() - startedAt;
         const done = elapsedMs >= runMs;
         if (done) stop(id);
         put(id, done
-          ? runState({ status: "done", chunkProgress: 100, elapsedMs, resultPath: request.clip.path })
-          : runState({ status: "running", chunkProgress: Math.round(elapsedMs / runMs * 100), elapsedMs, cancellable: true }));
+          ? runState({ status: "done", pass: request.parts, passes: request.parts, chunkProgress: 100, elapsedMs, resultPath: request.clip.path })
+          : runState({ status: "running", ...partsOf(elapsedMs / runMs * 100, request.parts), passes: request.parts, elapsedMs, cancellable: true }));
       }, STEP_MS));
       return id;
     },

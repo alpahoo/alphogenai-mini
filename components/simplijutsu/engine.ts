@@ -9,6 +9,8 @@ export type RenderRequest = {
   pictures: string[];
   sentence: string;
   size: string;
+  /** A long clip is rendered in several parts, then joined. */
+  parts: number;
   removeBackground: boolean;
   greenScreen: boolean;
 };

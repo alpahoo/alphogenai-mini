@@ -4,7 +4,7 @@ import guides from "@/vendor/simplijutsu/guides.json";
 import { HOST_CONTRACT_VERSION, type Host, type RunInput } from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
 import type { RenderRequest, StudioEngine, StudioMode } from "./engine";
 import { chooseFile, clipStrip, readClip } from "./media";
-import { RECIPES, measuredMinutes, sizeOf } from "./recipes";
+import { RECIPES, estimatedMinutes, sizeOf } from "./recipes";
 import { createTexts } from "./texts";
 
 const RECIPES_READY = { status: "ready", recipes: RECIPES };
@@ -27,6 +27,7 @@ export async function requestFor(input: RunInput, engine: StudioEngine, crop = p
     pictures: await picturesFor(input, engine, crop),
     sentence: input.sentence,
     size: sizeOf(recipeOf(input.mode), input.size),
+    parts: recipeOf(input.mode)?.passesFor(input.clip.seconds) ?? 1,
     removeBackground: input.removeBackground,
     greenScreen: input.switches.greenScreen ?? false,
   };
@@ -66,7 +67,7 @@ export function createHost(engine: StudioEngine, openGuide: (text: string) => vo
       link.click();
     },
     useEstimate(input, recipe) {
-      const minutes = input && recipe ? measuredMinutes(recipe.mode, sizeOf(recipe, input.size)) : null;
+      const minutes = input && recipe ? estimatedMinutes(recipe, sizeOf(recipe, input.size), input.clip.seconds) : null;
       return minutes === null ? null : { minutes, gpuLabel: "H100" };
     },
     mediaUrl: path => engine.mediaUrl(path),

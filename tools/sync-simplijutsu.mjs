@@ -16,10 +16,6 @@ const FILES = [
   "src/host/slots.css",
 ];
 const CHANGES = {
-  "src/editor/model/modes.mjs": {
-    what: "clips of 5 seconds at most instead of 30 or 10",
-    apply: text => `// Changed for AlphoGen, see UPSTREAM.md.\n${text.replaceAll(/range: \{ min: 4, max: (30|10) \}/g, "range: { min: 4, max: 5 }")}`,
-  },
   "src/host/slots.css": {
     what: "without the two rules on html, body and #root, which would restyle the whole site",
     apply: text => `/* Changed for AlphoGen, see UPSTREAM.md. */\n${text.replaceAll(/^(html, body, #root|body) \{.*\}\n/gm, "")}`,

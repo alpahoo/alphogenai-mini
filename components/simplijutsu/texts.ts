@@ -7,7 +7,6 @@ const OURS: Record<string, string> = {
   "header.title": "Studio Remplacer",
   "run.local": "Lancer le rendu",
   "take.local": "AlphoGen",
-  "panel.clipRange": "Extrait de {{min}} à {{max}} s, à choisir dans le clip",
   "modes.people.slotHint": "Un portrait net, de face, sur un fond uni. Sans deuxième vue, le visage recadré est ajouté.",
   "announce.installDone": "Le moteur est prêt.",
   "banner.cutsBody": "Le studio fonctionne mieux sur un plan continu.",
