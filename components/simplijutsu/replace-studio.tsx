@@ -13,7 +13,6 @@ import "@/vendor/simplijutsu/src/host/slots.css";
 import "./studio.css";
 import { AccountPanel } from "./account-panel";
 import { createHost, estimateFor } from "./host";
-import { sizeOf } from "./recipes";
 import { createServerEngine } from "./server-engine";
 import { createSimulatedEngine } from "./simulated-engine";
 
@@ -26,10 +25,10 @@ const LICENCE_NOTES: Record<string, string> = {
   motion: "Mouvement : réservé à l'administration. Sa licence interdit de l'ouvrir au public, même gratuitement.",
 };
 
-/** What our own renders showed, where a size went wrong. */
-const sizeWarning = (recipe: Recipe, input: RunInput | null) => recipe.mode === "people" && input && sizeOf(recipe, input.size) === "768p"
-  ? "Personne en 768p : le visage d'origine est resté, 2 essais sur 2. En 480p, la personne a été remplacée 2 fois sur 2."
-  : null;
+/** What our own renders showed, 29 and 30 December 2026. */
+const ADVICE: Record<string, string> = {
+  people: "Un visage proche de la caméra risque de rester celui du clip. Nos essais réussis : clip cadré à la taille, en 480p. Pour un plan proche, préférez Model Jutsu.",
+};
 
 type RunArea = { recipe: Recipe; input: RunInput | null; onRunLocal: () => void; runLabel: string; disabled: boolean };
 
@@ -53,8 +52,8 @@ function Price({ recipe, input }: Pick<RunArea, "recipe" | "input">) {
 const slotsFor = (simulated: boolean) => ({
   modelsArea: ({ recipe, input, onRunLocal, runLabel, disabled }: RunArea) => (
     <>
-      {sizeWarning(recipe, input) ? (
-        <p className="sj-reason sj-reason--warn" role="status" style={{ marginBottom: 8 }}><Info size={13} aria-hidden="true" /><span>{sizeWarning(recipe, input)}</span></p>
+      {ADVICE[recipe.mode] ? (
+        <p className="sj-reason sj-reason--warn" style={{ marginBottom: 8 }}><Info size={13} aria-hidden="true" /><span>{ADVICE[recipe.mode]}</span></p>
       ) : null}
       {simulated ? null : <Price recipe={recipe} input={input} />}
       <Button kind="main" icon={<Cpu size={16} aria-hidden="true" />} disabled={disabled} onClick={onRunLocal}>{runLabel}</Button>
