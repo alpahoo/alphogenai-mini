@@ -26,6 +26,11 @@ export const LIMITS: Record<StudioMode, { longest: number; pictures: number; siz
   motion: { longest: 30, pictures: 1, sizes: H3_SIZES },
 };
 export const MIN_SECONDS = 4;
+
+/** The clip lengths, in seconds, from which their chain (5 s scenes, 22 shared frames) needs one more part.
+ *  Read from their own planner, @simpligen/workflow-core 0.4.2: up to 9 s is a single part. */
+const PART_STARTS = [10, 14, 19, 24, 29];
+export const partsFor = (mode: StudioMode, seconds: number) => mode === "restyle" ? 1 : 1 + PART_STARTS.filter(start => seconds >= start).length;
 export const MAX_SENTENCE = 3000;
 
 /** Private storage: the bucket refuses anything else, and anything heavier. */
@@ -40,7 +45,7 @@ export const timeLimit = (size: string, seconds: number) => 300 + Math.ceil((siz
 /** GPU seconds for 5 s of video, "Objet", 29 December 2026. */
 const MEASURED: Record<string, number> = { "608p": 115, "768p": 160, "1088p": 385 };
 /** Between the measures, and for the other functions: an order of magnitude, never presented as a measure. */
-const GUESSED: Record<string, number> = { "480p": 95, "512p": 100, "544p": 105, "672p": 135, "704p": 145, "928p": 260 };
+const GUESSED: Record<string, number> = { "480p": 95, "512p": 70, "544p": 105, "672p": 135, "928p": 260 };
 /** GPU seconds for 5 s of video, "Personne", 29 and 30 December 2026. */
 const PERSON_MEASURED: Record<string, number> = { "480p": 100, "768p": 184 };
 /** "Personne" against "Objet" at 768p, for the sizes not measured: a guess. */
@@ -49,20 +54,24 @@ const PERSON_SHARE = 184 / 160;
 const MOTION_MEASURED: Record<string, number> = { "768p": 257 };
 /** "Mouvement" against "Objet" at 768p, for the sizes not measured: a guess. */
 const MOTION_SHARE = 257 / 160;
+/** GPU seconds for 5 s of video, "Style", 30 December 2026. */
+const STYLE_MEASURED: Record<string, number> = { "704p": 101 };
+/** GPU seconds each extra part adds: "Personne", 768p, 10 s took 417 s on 30 December 2026, against 308 s for its length alone. */
+const JOIN_SECONDS = 109;
 /** Loading the model does not depend on the clip; its share of the measures is itself a guess. */
 const LOADING_SECONDS = 60;
 
 export type Estimate = { seconds: number; usd: number; maxUsd: number; measured: boolean };
 export function estimateRender(mode: StudioMode, size: string, clipSeconds: number): Estimate | null {
-  const thing = MEASURED[size] ?? GUESSED[size];
+  const thing = MEASURED[size] ?? GUESSED[size] ?? STYLE_MEASURED[size];
   if (!thing) return null;
   const five = mode === "people" ? PERSON_MEASURED[size] ?? thing * PERSON_SHARE : mode === "motion" ? MOTION_MEASURED[size] ?? thing * MOTION_SHARE : thing;
-  const measures = mode === "people" ? PERSON_MEASURED : mode === "motion" ? MOTION_MEASURED : mode === "things" ? MEASURED : {};
+  const measures = mode === "people" ? PERSON_MEASURED : mode === "motion" ? MOTION_MEASURED : mode === "things" ? MEASURED : STYLE_MEASURED;
   const { usdPerSecond } = ACCESS_ENGINES.simplijutsu;
-  const seconds = Math.round(LOADING_SECONDS + (five - LOADING_SECONDS) * clipSeconds / 5);
+  const seconds = Math.round(LOADING_SECONDS + (five - LOADING_SECONDS) * clipSeconds / 5 + JOIN_SECONDS * (partsFor(mode, clipSeconds) - 1));
   return {
     seconds, usd: seconds * usdPerSecond, maxUsd: timeLimit(size, clipSeconds) * usdPerSecond,
-    measured: size in measures && Math.abs(clipSeconds - 5) < 0.05,
+    measured: size in measures && Math.abs(clipSeconds - 5) < 0.05 || mode === "people" && size === "768p" && Math.abs(clipSeconds - 10) < 0.2,
   };
 }
 

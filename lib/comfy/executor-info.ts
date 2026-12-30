@@ -53,7 +53,7 @@ const ESTIMATES: Record<string, CostEstimate> = {
   },
   "simplijutsu-video@1/H100": {
     low_usd: 0.26, high_usd: 10.92, measured: false,
-    basis: "About $0.26 to $0.67 for 5 s from 480p to 768p (29 and 30 Dec 2026, from GPU seconds). Longer clips not measured; the high value is the time limit for 30 s at 1088p.",
+    basis: "About $0.26 to $0.67 for 5 s from 480p to 768p (29 and 30 Dec 2026, from GPU seconds). 10 s at 768p: $1.08 (one render). Longer clips not measured; the high value is the time limit for 30 s at 1088p.",
   },
   "modeljutsu-video@1/H100": {
     low_usd: 0.40, high_usd: 3.10, measured: false,
