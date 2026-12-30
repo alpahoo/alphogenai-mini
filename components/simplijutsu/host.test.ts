@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "@/vendor/simplijutsu/locales/en.json";
 import * as contract from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
 import { MODES } from "@/vendor/simplijutsu/src/editor/model/modes.mjs";
+import { sizeFor } from "@/vendor/simplijutsu/src/editor/model/selectors.mjs";
 import type { StudioEngine } from "./engine";
 import { createHost, requestFor } from "./host";
 import { RECIPES, sizeOf } from "./recipes";
@@ -33,6 +34,16 @@ describe("the studio host", () => {
     expect(parts).toBe("111111222233333444445555566");
     expect(RECIPES[2].passesFor(10)).toBe(1);
     expect(RECIPES.map(recipe => sizeOf(recipe, recipe.defaultSize))).toEqual(["768p", "768p", "512p", "768p"]);
+  });
+
+  it("never carries a size of Style into another function, nor the other way", () => {
+    const [people, things, style, motion] = RECIPES;
+    const numbers = (recipe: typeof people) => recipe.sizes.map(size => size.index);
+    expect(numbers(style).filter(n => numbers(people).includes(n))).toEqual([]);
+    const at = (recipe: typeof people, size: number) => sizeOf(recipe, sizeFor({ settings: { size } }, recipe));
+    for (const recipe of [people, things, motion]) expect(at(recipe, numbers(style)[1])).toBe("768p");
+    expect(at(style, numbers(style)[1])).toBe("704p");
+    expect(at(style, numbers(people)[1])).toBe("512p");
   });
 
   it("sends the chosen pictures and nothing else", () => {

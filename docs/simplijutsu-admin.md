@@ -10,11 +10,15 @@ Closed by default: without `COMFY_SIMPLIJUTSU_ENABLED=true` the page is a simula
 
 One press = one render: the same key never starts a second one, and an unclear start is cancelled. Cancelling marks the run
 at once; the engine checks every 3 s and stops the GPU. Seconds already used are counted.
-Prices are estimates from GPU seconds. Measured for 5 s only: "Objet" at 608p, 768p and 1088p, "Personne" at 480p and 768p, "Mouvement" at 768p (29 and 30 Dec 2026).
+Prices are estimates from GPU seconds. Measured for 5 s: "Objet" at 608p, 768p and 1088p, "Personne" at 480p and 768p, "Mouvement" at 768p, "Style" at 704p; and "Personne" at 768p for 10 s (29 and 30 Dec 2026).
 "Personne" runs their graph, weights and pictures unchanged. At 480p, 2 renders of 3 replaced the person (face only close to the
 picture); the third, a close shot, kept the source face. At 768p, 2 of 3 kept it (the first with settings since removed);
 the third replaced the person, with the best face so far: waist-up clip, full-length picture, face from the front as second view.
-"Mouvement" at 768p: 2 of 2 worked; the eyes kept their colour with a picture from the front and the colour written in the sentence.
+"Mouvement" at 768p: 3 of 3 worked; the eyes kept their colour with a picture from the front and the colour written in the sentence.
+The third was a speaking clip: the lips followed the voice frame by frame (picture in the same pose as the clip).
+"Personne" at 768p for 10 s (one render): no visible join; the video lasts 9.4 s, their planner shares 22 frames between two parts and the end is dropped.
+"Style" at 704p (one render): the first picture was the sent one, then another woman: it did not keep the person.
+Their editor keeps one size number for all functions: "Style" has its own numbers (`recipes.ts`), or 704p there became 544p elsewhere.
 In "Personne", a source face that is large in the frame may be the cause: not proven. The page starts at 768p by the owner's choice (theirs starts
 at 480p), every size stays available, and "Personne" shows this advice.
 Files: 60 MB each (bucket limit). Sent files stay in private storage after a render is deleted, as for Model Jutsu.

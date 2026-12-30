@@ -27,8 +27,9 @@ const LICENCE_NOTES: Record<string, string> = {
 
 /** What our own renders showed, 29 and 30 December 2026. */
 const ADVICE: Record<string, string> = {
-  people: "Notre meilleur essai : clip cadré à la taille, en 768p, avec une photo en pied puis le visage de face en « Deuxième vue ». Pour un plan proche, préférez Model Jutsu : le visage du clip risque de rester.",
-  motion: "Notre meilleur essai : photo de face, les yeux bien visibles, et un clip qui commence dans la même pose. Précisez le lieu, la tenue et la couleur des yeux.",
+  people: "Notre meilleur essai : clip cadré à la taille, en 768p, avec une photo en pied puis le visage de face en « Deuxième vue ». Pour un plan proche, préférez Model Jutsu : le visage du clip risque de rester. Un clip de 10 s donne environ 9,4 s de vidéo : gardez un peu de marge à la fin.",
+  restyle: "Pour changer l'ambiance ou le décor. Notre essai n'a pas gardé le visage de la photo : pour garder une personne, préférez Personne ou Mouvement.",
+  motion: "Notre meilleur essai : photo de face, les yeux bien visibles, et un clip qui commence dans la même pose. Précisez le lieu, la tenue et la couleur des yeux. C'est aussi le bon choix pour un clip où la personne parle : les lèvres ont suivi la voix.",
 };
 
 type RunArea = { recipe: Recipe; input: RunInput | null; onRunLocal: () => void; runLabel: string; disabled: boolean };
