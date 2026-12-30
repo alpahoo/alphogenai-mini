@@ -33,7 +33,7 @@ describe("the studio host", () => {
     const parts = Array.from({ length: 27 }, (_, i) => RECIPES[0].passesFor(i + 4)).join("");
     expect(parts).toBe("111111222233333444445555566");
     expect(RECIPES[2].passesFor(10)).toBe(1);
-    expect(RECIPES.map(recipe => sizeOf(recipe, recipe.defaultSize))).toEqual(["768p", "768p", "512p", "768p"]);
+    expect(RECIPES.map(recipe => sizeOf(recipe, recipe.defaultSize))).toEqual(["768p", "768p", "704p", "768p"]);
   });
 
   it("never carries a size of Style into another function, nor the other way", () => {
@@ -42,8 +42,8 @@ describe("the studio host", () => {
     expect(numbers(style).filter(n => numbers(people).includes(n))).toEqual([]);
     const at = (recipe: typeof people, size: number) => sizeOf(recipe, sizeFor({ settings: { size } }, recipe));
     for (const recipe of [people, things, motion]) expect(at(recipe, numbers(style)[1])).toBe("768p");
-    expect(at(style, numbers(style)[1])).toBe("704p");
-    expect(at(style, numbers(people)[1])).toBe("512p");
+    expect(at(style, numbers(style)[0])).toBe("512p");
+    expect(at(style, numbers(people)[1])).toBe("704p");
   });
 
   it("sends the chosen pictures and nothing else", () => {

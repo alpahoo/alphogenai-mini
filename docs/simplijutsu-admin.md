@@ -18,6 +18,7 @@ the third replaced the person, with the best face so far: waist-up clip, full-le
 The third was a speaking clip: the lips followed the voice frame by frame (picture in the same pose as the clip).
 "Personne" at 768p for 10 s (one render): no visible join; the video lasts 9.4 s, their planner shares 22 frames between two parts and the end is dropped.
 "Style" at 704p (one render): the first picture was the sent one, then another woman: it did not keep the person.
+By their guide, "Style" repaints the first frame in the look of the picture (Qwen Image 2.1), then LTX 2.3 follows the depth of the clip: for a new style, place or kind of character, with a few words. It promises no exact face. It starts at 704p by the owner's choice (theirs at 512p).
 Their editor keeps one size number for all functions: "Style" has its own numbers (`recipes.ts`), or 704p there became 544p elsewhere.
 In "Personne", a source face that is large in the frame may be the cause: not proven. The page starts at 768p by the owner's choice (theirs starts
 at 480p), every size stays available, and "Personne" shows this advice.
