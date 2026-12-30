@@ -1615,69 +1615,6 @@ def apply_research_voiceover_to_video(job_id: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Audio generation (AudioLDM2 on A10G â€” for Wan only, Seedance has native audio)
-# ---------------------------------------------------------------------------
-audio_image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg")
-    .pip_install(
-        "torch==2.2.0",
-        "torchaudio==2.2.0",
-        "diffusers>=0.27.0",
-        "transformers>=4.38.0",
-        "scipy",
-        "accelerate",
-    )
-)
-
-
-@app.function(image=audio_image, gpu="A10G", secrets=[secrets], timeout=300, retries=0)
-def generate_audio(prompt: str, duration_seconds: int = 5) -> bytes:
-    """Generate audio from text prompt using AudioLDM2. Returns MP3 bytes."""
-    import torch
-    import torchaudio
-    import subprocess
-    import tempfile
-    from pathlib import Path
-    from diffusers import AudioLDM2Pipeline
-
-    duration = max(2, min(30, duration_seconds))
-    print(f"[audio] generating {duration}s audio for: {prompt[:60]}")
-
-    pipe = AudioLDM2Pipeline.from_pretrained(
-        "cvssp/audioldm2",
-        torch_dtype=torch.float16,
-    ).to("cuda")
-
-    audio = pipe(
-        prompt=prompt,
-        audio_length_in_s=duration,
-        num_inference_steps=50,
-        guidance_scale=3.5,
-    ).audios[0]
-
-    sample_rate = 16000
-    print(f"[audio] generated {len(audio)} samples at {sample_rate}Hz")
-
-    with tempfile.TemporaryDirectory() as tmpdir:
-        wav_path = Path(tmpdir) / "audio.wav"
-        mp3_path = Path(tmpdir) / "audio.mp3"
-
-        audio_tensor = torch.tensor(audio).unsqueeze(0)
-        torchaudio.save(str(wav_path), audio_tensor, sample_rate)
-
-        subprocess.run(
-            ["ffmpeg", "-y", "-i", str(wav_path),
-             "-codec:a", "libmp3lame", "-b:a", "192k", str(mp3_path)],
-            capture_output=True, check=True,
-        )
-        mp3_bytes = mp3_path.read_bytes()
-
-    print(f"[audio] encoded MP3: {len(mp3_bytes) / 1024:.1f} KB")
-    return mp3_bytes
-
-
-# ---------------------------------------------------------------------------
 # Music generation (ACE-Step 1.5 on A10G â€” background music for videos)
 # ---------------------------------------------------------------------------
 acestep_image = (
@@ -1798,7 +1735,10 @@ def generate_music(prompt: str, duration_seconds: int = 30) -> bytes:
 
 
 @app.function(image=base_image, secrets=[secrets], timeout=120, retries=0)
-def mux_audio(video_bytes: bytes, audio_bytes: bytes, music_volume: float = 1.0) -> bytes:
+def mux_audio(
+    video_bytes: bytes, audio_bytes: bytes, music_volume: float = 1.0,
+    fit_seconds: Optional[float] = None,
+) -> bytes:
     """Combine video + audio into a single MP4 using ffmpeg.
 
     Args:
@@ -1806,6 +1746,9 @@ def mux_audio(video_bytes: bytes, audio_bytes: bytes, music_volume: float = 1.0)
         audio_bytes: Raw MP3/WAV audio bytes.
         music_volume: Volume level for the audio track (0.0â€“1.0).
                       1.0 = full volume, 0.3 = background music level.
+        fit_seconds: Duration of the video. When given, the audio is repeated until
+                     the video ends and fades out over its last second. Otherwise
+                     the result stops with the shorter of the two.
     """
     import subprocess
     import tempfile
@@ -1842,7 +1785,10 @@ def mux_audio(video_bytes: bytes, audio_bytes: bytes, music_volume: float = 1.0)
                 [
                     "ffmpeg", "-y",
                     "-i", str(video_path),
+                    *([] if fit_seconds is None else ["-stream_loop", "-1"]),
                     "-i", str(audio_path),
+                    *([] if fit_seconds is None
+                      else ["-af", f"afade=t=out:st={max(0.0, fit_seconds - 1):.3f}:d=1"]),
                     "-c:v", "copy",
                     "-c:a", "aac", "-b:a", "192k",
                     "-shortest",
@@ -2960,6 +2906,120 @@ def render_native_product_ad(job_id: str) -> str:
 
 
 # ===========================================================================
+# Soundtrack of Wan videos (Wan is silent; the other engines have native audio)
+# ===========================================================================
+
+def _has_audio_stream(video_bytes: bytes) -> bool:
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        path = Path(tmpdir) / "video.mp4"
+        path.write_bytes(video_bytes)
+        probe = subprocess.run(
+            ["ffprobe", "-v", "error", "-select_streams", "a",
+             "-show_entries", "stream=index", "-of", "csv=p=0", str(path)],
+            capture_output=True, text=True,
+        )
+    return bool(probe.stdout.strip())
+
+
+def _record_audio_outcome(job_id: str, outcome: dict, **fields) -> None:
+    """Write jobs.metadata.background_audio (other metadata keys are kept) and `fields`."""
+    try:
+        row = get_supabase_client().table("jobs").select("metadata") \
+            .eq("id", job_id).single().execute().data or {}
+        metadata = row.get("metadata")
+        fields["metadata"] = {**(metadata if isinstance(metadata, dict) else {}), "background_audio": outcome}
+    except Exception as e:  # never overwrite metadata that could not be read
+        log(job_id, f"[audio] outcome not recorded ({outcome}): {e}")
+    if fields:
+        update_job(job_id, **fields)
+
+
+def _music_seconds(video_seconds: float) -> int:
+    """How much music to ask ACE-Step for, so that a video has sound to its end.
+
+    ACE-Step composes an ending: the last 4 to 6 seconds of a track are almost silent
+    (measured on tracks of 10 s and 30 s). Ask for more than needed, the mux keeps the
+    start. A longer track takes the same time to generate (74 s for 10 s, 76 s for 30 s).
+    """
+    import math
+
+    return max(30, math.ceil(video_seconds) + 10)
+
+
+def add_background_audio(job_id: str, prompt: str, video_bytes: bytes, suffix: str) -> Optional[str]:
+    """Give a silent video a soundtrack. Returns the URL of the version with sound.
+
+    The music comes from ACE-Step, like the background music of the other engines.
+
+    Returns None when there is no such version: the job asked for none, music is
+    disabled in the admin, the video already has sound, or a step failed. It never
+    raises, because a silent video is better than a failed job. The outcome is always
+    recorded on the job, so a silent video can be explained without the Modal logs.
+    """
+    import traceback
+
+    step = "settings"
+    try:
+        row = get_supabase_client().table("jobs").select("audio_mode, audio_prompt") \
+            .eq("id", job_id).single().execute().data or {}
+        if row.get("audio_mode") == "none":
+            log(job_id, "[audio] skipped: the job asked for no audio")
+            _record_audio_outcome(job_id, {"status": "skipped", "reason": "audio_mode_none"})
+            return None
+
+        if not _is_musicgen_enabled():
+            log(job_id, "[audio] skipped: music is disabled in the admin")
+            _record_audio_outcome(job_id, {"status": "skipped", "reason": "music_disabled"})
+            return None
+
+        step = "inspect"
+        if _has_audio_stream(video_bytes):
+            # Multi-scene job where only some scenes fell back to Wan.
+            log(job_id, "[audio] skipped: the video already has sound")
+            _record_audio_outcome(job_id, {"status": "skipped", "reason": "video_has_audio"})
+            return None
+        seconds = _probe_video_duration(video_bytes)
+
+        music_prompt = _derive_music_prompt(prompt, row.get("audio_prompt"), row.get("audio_mode") or "auto")
+        # The wait for a GPU is not bounded by generate_music's timeout: keep the
+        # DB watchdog off meanwhile.
+        with _Heartbeat(job_id):
+            step = "generate"
+            update_job(job_id, current_stage="generating_audio")
+            log(job_id, f"[audio] generating music for {seconds:.1f}s: {music_prompt[:80]}")
+            audio_bytes = generate_music.remote(music_prompt, _music_seconds(seconds))
+
+            step = "upload_audio"
+            audio_url = upload_to_r2(
+                audio_bytes, job_id,
+                suffix="_audio", content_type="audio/mpeg", extension="mp3",
+            )
+            log(job_id, f"[audio] uploaded -> {audio_url}")
+
+            step = "mux"
+            update_job(job_id, current_stage="muxing_audio")
+            # Full volume: the video has no other sound.
+            muxed_bytes = mux_audio.remote(video_bytes, audio_bytes, fit_seconds=seconds)
+
+            step = "upload_video"
+            final_url = upload_to_r2(muxed_bytes, job_id, suffix=suffix)
+        log(job_id, f"[audio] muxed video+audio -> {final_url}")
+        _record_audio_outcome(job_id, {"status": "done"}, audio_url=audio_url)
+        return final_url
+    except Exception as e:
+        log(job_id, f"[audio] FAILED at step '{step}', the video stays silent:\n{traceback.format_exc()}")
+        _record_audio_outcome(job_id, {
+            "status": "failed", "step": step, "error": f"{type(e).__name__}: {e}"[:300],
+        })
+        _report_sentry(e, job_id=job_id, stage=f"wan_audio_{step}")
+        return None
+
+
+# ===========================================================================
 # Orchestrator (no GPU â€” just coordinates)
 # ===========================================================================
 
@@ -2967,8 +3027,8 @@ def render_native_product_ad(job_id: str) -> str:
     image=base_image,
     secrets=[secrets],
     # Timeout rationale: must outlive generate_multi_scene (9000s) + assemble (600s)
-    # + upload overhead.  Set to 10200s (~170 min).
-    timeout=10200,
+    # + music (600s) + mux (120s) + upload overhead.  Set to 11400s (190 min).
+    timeout=11400,
     retries=0,
     # Same reason as generate_multi_scene: a restart would pay the GPU again.
     nonpreemptible=True,
@@ -3073,28 +3133,10 @@ def generate_video_complete(
             if storyboard:
                 update_scene(job_id, 0, status="done", clip_url=video_url)
 
-            # Audio generation for Wan (Seedance already has audio in MP4)
+            # Soundtrack for Wan (Seedance already has audio in MP4)
             final_url = video_url
             if actual_engine == "wan_i2v":
-                try:
-                    update_job(job_id, current_stage="generating_audio")
-                    log(job_id, "generating audio via AudioLDM2...")
-                    # generate_audio is defined in this file (above)
-                    audio_bytes = generate_audio.remote(prompt, clip_dur)
-                    audio_url = upload_to_r2(
-                        audio_bytes, job_id,
-                        suffix="_audio", content_type="audio/mpeg", extension="mp3",
-                    )
-                    log(job_id, f"audio uploaded â†’ {audio_url}")
-
-                    update_job(job_id, current_stage="muxing_audio")
-                    muxed_bytes = mux_audio.remote(video_bytes, audio_bytes)
-                    final_url = upload_to_r2(muxed_bytes, job_id, suffix="_final")
-                    log(job_id, f"muxed video+audio â†’ {final_url}")
-                    update_job(job_id, audio_url=audio_url)
-                except Exception as e:
-                    log(job_id, f"audio generation skipped (non-blocking): {e}")
-                    # Video is already uploaded â€” proceed without audio
+                final_url = add_background_audio(job_id, prompt, video_bytes, "_final") or video_url
 
             update_job(
                 job_id,
@@ -3170,28 +3212,11 @@ def generate_video_complete(
         video_url = upload_to_r2(final_bytes, job_id, suffix="_final")
         log(job_id, f"final uploaded â†’ {video_url}")
 
-        # Step 4: Audio for Wan multi-scene (Seedance has audio embedded)
+        # Step 4: soundtrack for Wan multi-scene (Seedance has audio embedded)
         final_url = video_url
         actual_ms_engine = "wan_i2v" if ms_any_fallback else ms_engine_key
         if actual_ms_engine == "wan_i2v":
-            try:
-                update_job(job_id, current_stage="generating_audio")
-                log(job_id, "generating audio via AudioLDM2...")
-                from modal_app.audio_generator import generate_audio
-                audio_bytes = generate_audio.remote(prompt, total_dur)
-                audio_url = upload_to_r2(
-                    audio_bytes, job_id,
-                    suffix="_audio", content_type="audio/mpeg", extension="mp3",
-                )
-                log(job_id, f"audio uploaded â†’ {audio_url}")
-
-                update_job(job_id, current_stage="muxing_audio")
-                muxed_bytes = mux_audio.remote(final_bytes, audio_bytes)
-                final_url = upload_to_r2(muxed_bytes, job_id, suffix="_with_audio")
-                log(job_id, f"muxed video+audio â†’ {final_url}")
-                update_job(job_id, audio_url=audio_url)
-            except Exception as e:
-                log(job_id, f"audio generation skipped (non-blocking): {e}")
+            final_url = add_background_audio(job_id, prompt, final_bytes, "_with_audio") or video_url
 
         update_job(
             job_id,
@@ -3201,7 +3226,7 @@ def generate_video_complete(
             output_url_final=final_url,
         )
         log(job_id, f"DONE (multi-scene, {len(clip_urls)} clips)")
-        return {"success": True, "video_url": video_url}
+        return {"success": True, "video_url": final_url}
 
     except Exception as e:
         tb = traceback.format_exc()
