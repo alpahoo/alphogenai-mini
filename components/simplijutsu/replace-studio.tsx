@@ -27,7 +27,8 @@ const LICENCE_NOTES: Record<string, string> = {
 
 /** What our own renders showed, 29 and 30 December 2026. */
 const ADVICE: Record<string, string> = {
-  people: "Un visage proche de la caméra risque de rester celui du clip. Nos essais réussis : clip cadré à la taille, en 480p. Pour un plan proche, préférez Model Jutsu.",
+  people: "Notre meilleur essai : clip cadré à la taille, en 768p, avec une photo en pied puis le visage de face en « Deuxième vue ». Pour un plan proche, préférez Model Jutsu : le visage du clip risque de rester.",
+  motion: "Notre meilleur essai : photo de face, les yeux bien visibles, et un clip qui commence dans la même pose. Précisez le lieu, la tenue et la couleur des yeux.",
 };
 
 type RunArea = { recipe: Recipe; input: RunInput | null; onRunLocal: () => void; runLabel: string; disabled: boolean };
