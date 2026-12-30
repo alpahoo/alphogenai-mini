@@ -52,8 +52,8 @@ const ESTIMATES: Record<string, CostEstimate> = {
     basis: "About $0.42 for 10 s on two runs (28 Dec 2026, from GPU seconds); $2.40 is the 15-minute time limit.",
   },
   "simplijutsu-video@1/H100": {
-    low_usd: 0.30, high_usd: 10.92, measured: false,
-    basis: "About $0.30 to $0.42 for 5 s at 608p and 768p (29 Dec 2026, from GPU seconds). Longer clips not measured; the high value is the time limit for 30 s at 1088p.",
+    low_usd: 0.26, high_usd: 10.92, measured: false,
+    basis: "About $0.26 to $0.45 for 5 s from 480p to 768p (29 and 30 Dec 2026, from GPU seconds). Longer clips not measured; the high value is the time limit for 30 s at 1088p.",
   },
   "modeljutsu-video@1/H100": {
     low_usd: 0.40, high_usd: 3.10, measured: false,
