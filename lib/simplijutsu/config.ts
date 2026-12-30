@@ -42,9 +42,13 @@ const MEASURED: Record<string, number> = { "608p": 115, "768p": 160, "1088p": 38
 /** Between the measures, and for the other functions: an order of magnitude, never presented as a measure. */
 const GUESSED: Record<string, number> = { "480p": 95, "512p": 100, "544p": 105, "672p": 135, "704p": 145, "928p": 260 };
 /** GPU seconds for 5 s of video, "Personne", 29 and 30 December 2026. */
-const PERSON_MEASURED: Record<string, number> = { "480p": 100, "768p": 174 };
+const PERSON_MEASURED: Record<string, number> = { "480p": 100, "768p": 184 };
 /** "Personne" against "Objet" at 768p, for the sizes not measured: a guess. */
-const PERSON_SHARE = 174 / 160;
+const PERSON_SHARE = 184 / 160;
+/** GPU seconds for 5 s of video, "Mouvement", 30 December 2026. */
+const MOTION_MEASURED: Record<string, number> = { "768p": 257 };
+/** "Mouvement" against "Objet" at 768p, for the sizes not measured: a guess. */
+const MOTION_SHARE = 257 / 160;
 /** Loading the model does not depend on the clip; its share of the measures is itself a guess. */
 const LOADING_SECONDS = 60;
 
@@ -52,8 +56,8 @@ export type Estimate = { seconds: number; usd: number; maxUsd: number; measured:
 export function estimateRender(mode: StudioMode, size: string, clipSeconds: number): Estimate | null {
   const thing = MEASURED[size] ?? GUESSED[size];
   if (!thing) return null;
-  const five = mode === "people" ? PERSON_MEASURED[size] ?? thing * PERSON_SHARE : thing;
-  const measures = mode === "people" ? PERSON_MEASURED : mode === "things" ? MEASURED : {};
+  const five = mode === "people" ? PERSON_MEASURED[size] ?? thing * PERSON_SHARE : mode === "motion" ? MOTION_MEASURED[size] ?? thing * MOTION_SHARE : thing;
+  const measures = mode === "people" ? PERSON_MEASURED : mode === "motion" ? MOTION_MEASURED : mode === "things" ? MEASURED : {};
   const { usdPerSecond } = ACCESS_ENGINES.simplijutsu;
   const seconds = Math.round(LOADING_SECONDS + (five - LOADING_SECONDS) * clipSeconds / 5);
   return {
