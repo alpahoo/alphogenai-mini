@@ -40,8 +40,11 @@ export const TAKE_ASPECTS = ["16:9", "9:16"] as const;
 export const TAKE_PROVIDERS = { muapi: "MuAPI", metaso: "Metaso" } as const;
 export type TakeProvider = keyof typeof TAKE_PROVIDERS;
 
-/** `note` tells the model what to take from the file: "VINCENT's face and suit". */
-export interface TakeReference { url: string; note: string }
+/**
+ * `note` tells the model what to take from the file: "VINCENT's face and suit".
+ * `name`: the entry of the reference bible it comes from ("glass"), called "@glass" in the script.
+ */
+export interface TakeReference { url: string; note: string; name?: string }
 /** `seconds` is measured by the page: the providers bill the seconds of the videos they are sent. */
 export interface TakeVideo extends TakeReference { seconds: number }
 /** `name` is the character who has this voice, as written in the script. */
@@ -110,11 +113,71 @@ function list(value: unknown, label: string, max: number): Record<string, unknow
 /** One line, and no quotation marks: they would read as spoken words. */
 const oneLine = (value: string) => value.replace(/["“”«»]/g, "'").replace(/\s+/g, " ").replace(/[.\s]+$/, "");
 
+/** Same rule as the bible's tags: "@name" ends where the name ends. */
+const refName = (value: unknown) => (typeof value === "string" ? value.trim().replace(/[^\p{L}\p{N}_-]/gu, "").slice(0, 30) : "");
+
 const references = (value: unknown, label: string, max: number): TakeReference[] =>
-  list(value, label, max).map((item, i) => ({
-    url: text(item.url, `${label} ${i + 1}`, MAX_URL, true),
-    note: oneLine(text(item.note, `${label} ${i + 1}, what to take from it`, MAX_NOTE, true)),
-  }));
+  list(value, label, max).map((item, i) => {
+    const name = refName(item.name);
+    return {
+      url: text(item.url, `${label} ${i + 1}`, MAX_URL, true),
+      note: oneLine(text(item.note, `${label} ${i + 1}, what to take from it`, MAX_NOTE, true)),
+      ...(name ? { name } : {}),
+    };
+  });
+
+const foldName = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** Spoken words are left alone: an "@" inside quotation marks is said, not a reference. */
+const MENTION_OR_QUOTE = /("[^"]*"|«[^»]*»|“[^”]*”)|(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_-]+)/gu;
+const QUOTED_TEXT = /("[^"]*"|«[^»]*»|“[^”]*”)/gu;
+
+const insideQuotedText = (at: number, ranges: { start: number; end: number }[]) =>
+  ranges.some(({ start, end }) => at >= start && at < end);
+
+/**
+ * "@glass" becomes "glass (Image3)", the number of the image sent with that name; a character with
+ * several images gives "VINCENT (Image1, Image2)". A name with no image sent loses its "@" only.
+ */
+export function resolveMentions(text: string, images: TakeReference[]): string {
+  const numbers = new Map<string, number[]>();
+  images.forEach((im, n) => {
+    if (im.name) numbers.set(foldName(im.name), [...(numbers.get(foldName(im.name)) ?? []), n + 1]);
+  });
+  const quoted = [...text.matchAll(QUOTED_TEXT)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+  const replacements: { start: number; end: number; value: string }[] = [];
+  const imageLabel = (name: string) => {
+    const sent = numbers.get(foldName(name));
+    return sent ? `${name} (${sent.map((n) => `Image${n}`).join(", ")})` : name;
+  };
+
+  for (const match of text.matchAll(MENTION_OR_QUOTE)) {
+    if (!match[2]) continue;
+    const start = match.index;
+    replacements.push({ start, end: start + match[0].length, value: imageLabel(match[2]) });
+  }
+
+  // The bible also accepts a character's name in capitals without an @, for example VINCENT.
+  // Keep this generic: the current project names are not special cases.
+  for (const name of new Set(images.map((im) => im.name).filter(Boolean))) {
+    if (!name) continue;
+    const expression = new RegExp(`(?<![\\p{L}\\p{N}_@-])${name.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&").toUpperCase()}(?![\\p{L}\\p{N}_-])`, "gu");
+    for (const match of text.matchAll(expression)) {
+      const start = match.index;
+      if (insideQuotedText(start, quoted)) continue;
+      replacements.push({ start, end: start + match[0].length, value: imageLabel(match[0]) });
+    }
+  }
+
+  replacements.sort((a, b) => a.start - b.start || b.end - a.end);
+  let out = "";
+  let at = 0;
+  for (const replacement of replacements) {
+    if (replacement.start < at) continue;
+    out += text.slice(at, replacement.start) + replacement.value;
+    at = replacement.end;
+  }
+  return out + text.slice(at);
+}
 
 /** Without it the price would be wrong, so nothing can be sent. */
 function videoSeconds(value: unknown, label: string): number {
@@ -194,15 +257,16 @@ const named = (i: TakeInputs, kind: keyof typeof METASO_NAMES, n: number) =>
   `${kind}${n + 1}${i.provider === "metaso" ? ` (${METASO_NAMES[kind]}${n + 1})` : ""}`;
 
 function opening(i: TakeInputs): string {
-  if (i.mode === "image") return `START FRAME: exactly the input image. ${i.scene}`;
+  const scene = resolveMentions(i.scene, i.images);
+  if (i.mode === "image") return `START FRAME: exactly the input image. ${scene}`;
   if (i.mode === "extend") {
-    return `CONTINUATION: the action goes on from the exact last frame of the input video, in the same shot, without a cut, a jump or a pause. The same people keep the same faces and the same voices. ${i.scene}`;
+    return `CONTINUATION: the action goes on from the exact last frame of the input video, in the same shot, without a cut, a jump or a pause. The same people keep the same faces and the same voices. ${scene}`;
   }
   const refs = [
     ...i.images.map((r, n) => `${named(i, "Image", n)}: ${r.note}.`),
     ...i.videos.map((r, n) => `${named(i, "Video", n)}: ${r.note}.`),
   ];
-  return `REFERENCES: ${refs.join(" ")}\n\nSCENE: ${i.scene}`;
+  return `REFERENCES: ${refs.join(" ")}\n\nSCENE: ${scene}`;
 }
 
 export function buildTakePrompt(i: TakeInputs): string {
@@ -211,7 +275,7 @@ export function buildTakePrompt(i: TakeInputs): string {
     ? ` ${i.voices.map((v, n) => `${named(i, "Audio", n)} is the voice of ${v.name}: every line of ${v.name} is in the voice of Audio${n + 1}, from the very first word.`).join(" ")} Take only the voice from these recordings, never their words${i.voices.length > 1 ? ", and never swap the voices" : ""}.`
     : "";
   const voices = i.offscreen
-    ? ` The person off camera is only heard: ${i.offscreen.replace(/[.\s]+$/, "")}. This voice is clearly different from the main character's. While it speaks, the main character's mouth stays closed and they listen.`
+    ? ` The person off camera is only heard: ${resolveMentions(i.offscreen, i.images).replace(/[.\s]+$/, "")}. This voice is clearly different from the main character's. While it speaks, the main character's mouth stays closed and they listen.`
     : "";
   const side = i.offscreen
     ? " It always stays on the main character's side, never turns around, and the face of the person off camera is never shown."
@@ -221,7 +285,7 @@ export function buildTakePrompt(i: TakeInputs): string {
     opening(i),
     `CAMERA: ${CAMERAS[i.camera].prompt.replace("the input image", FRAMING[i.mode])}.${side} Faces, hair, clothes, set and light stay exactly as in ${source}.`,
     `VOICES, in ${LANGUAGES[i.language]}: only the words in quotation marks are spoken, word for word, nothing added, nothing repeated. Each character keeps the same voice, with tight lip sync. Real silences between the lines.${samples}${voices}`,
-    i.script,
+    resolveMentions(i.script, i.images),
     "AUDIO: only the voices, close and natural, and a very quiet, steady room tone from the first frame to the last. No music. No subtitles, no on-screen text.",
   ].join("\n\n");
 }
