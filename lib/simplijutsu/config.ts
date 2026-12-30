@@ -41,8 +41,10 @@ export const timeLimit = (size: string, seconds: number) => 300 + Math.ceil((siz
 const MEASURED: Record<string, number> = { "608p": 115, "768p": 160, "1088p": 385 };
 /** Between the measures, and for the other functions: an order of magnitude, never presented as a measure. */
 const GUESSED: Record<string, number> = { "480p": 95, "512p": 100, "544p": 105, "672p": 135, "704p": 145, "928p": 260 };
-/** "Personne" took 288 s for 5 s at 768p on 29 December 2026, where "Objet" took 160 s. Applied to every size: a guess. */
-const PERSON_SHARE = 288 / 160;
+/** GPU seconds for 5 s of video, "Personne", 29 and 30 December 2026. */
+const PERSON_MEASURED: Record<string, number> = { "480p": 100, "768p": 174 };
+/** "Personne" against "Objet" at 768p, for the sizes not measured: a guess. */
+const PERSON_SHARE = 174 / 160;
 /** Loading the model does not depend on the clip; its share of the measures is itself a guess. */
 const LOADING_SECONDS = 60;
 
@@ -50,12 +52,13 @@ export type Estimate = { seconds: number; usd: number; maxUsd: number; measured:
 export function estimateRender(mode: StudioMode, size: string, clipSeconds: number): Estimate | null {
   const thing = MEASURED[size] ?? GUESSED[size];
   if (!thing) return null;
-  const five = mode === "people" ? thing * PERSON_SHARE : thing;
+  const five = mode === "people" ? PERSON_MEASURED[size] ?? thing * PERSON_SHARE : thing;
+  const measures = mode === "people" ? PERSON_MEASURED : mode === "things" ? MEASURED : {};
   const { usdPerSecond } = ACCESS_ENGINES.simplijutsu;
   const seconds = Math.round(LOADING_SECONDS + (five - LOADING_SECONDS) * clipSeconds / 5);
   return {
     seconds, usd: seconds * usdPerSecond, maxUsd: timeLimit(size, clipSeconds) * usdPerSecond,
-    measured: mode === "things" && size in MEASURED && Math.abs(clipSeconds - 5) < 0.05,
+    measured: size in measures && Math.abs(clipSeconds - 5) < 0.05,
   };
 }
 

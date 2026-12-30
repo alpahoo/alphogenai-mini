@@ -2,7 +2,8 @@ import type { Recipe } from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
 import { MODES } from "@/vendor/simplijutsu/src/editor/model/modes.mjs";
 import type { StudioMode } from "@/lib/simplijutsu/config";
 
-const H3_SIZES = ["480p", "544p", "608p", "672p", "768p (conseillé)", "928p", "1088p (déconseillé)"];
+/** Their sizes, and their default: the first one. */
+const H3_SIZES = ["480p", "544p", "608p", "672p", "768p", "928p", "1088p (déconseillé)"];
 const LTX_SIZES = ["512p", "704p"];
 
 /** The clip lengths, in seconds, from which their chain (5 s scenes, 22 shared frames) needs one more part.
@@ -10,20 +11,20 @@ const LTX_SIZES = ["512p", "704p"];
 const PART_STARTS = [10, 14, 19, 24, 29];
 const chainedParts = (seconds: number) => 1 + PART_STARTS.filter(start => seconds >= start).length;
 
-const recipe = (mode: StudioMode, sizes: string[], defaultSize: number, credit: string): Recipe => ({
+const recipe = (mode: StudioMode, sizes: string[], credit: string): Recipe => ({
   mode, id: mode, name: MODES[mode].fallbackLabel, range: MODES[mode].range, slots: MODES[mode].slots.length,
-  sizes: sizes.map((label, index) => ({ index, label })), defaultSize, qualities: null, credit,
+  sizes: sizes.map((label, index) => ({ index, label })), defaultSize: 0, qualities: null, credit,
   sound: mode === "restyle" ? "new" : "kept",
   passesFor: mode === "restyle" ? () => 1 : chainedParts,
   cloud: false, ready: true,
 });
 
 export const RECIPES: Recipe[] = [
-  recipe("people", H3_SIZES, 4, "MiniMax H3"),
-  recipe("things", H3_SIZES, 4, "MiniMax H3"),
-  recipe("restyle", LTX_SIZES, 0, "LTX 2.3"),
-  recipe("motion", H3_SIZES, 4, "MiniMax H3"),
+  recipe("people", H3_SIZES, "MiniMax H3"),
+  recipe("things", H3_SIZES, "MiniMax H3"),
+  recipe("restyle", LTX_SIZES, "LTX 2.3"),
+  recipe("motion", H3_SIZES, "MiniMax H3"),
 ];
 
-/** "768p (conseillé)" → "768p". */
+/** "1088p (déconseillé)" → "1088p". */
 export const sizeOf = (recipe: Recipe | undefined, index: number) => recipe?.sizes.find(size => size.index === index)?.label.split(" ")[0] ?? "";

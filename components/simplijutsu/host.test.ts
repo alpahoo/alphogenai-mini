@@ -32,7 +32,7 @@ describe("the studio host", () => {
     const parts = Array.from({ length: 27 }, (_, i) => RECIPES[0].passesFor(i + 4)).join("");
     expect(parts).toBe("111111222233333444445555566");
     expect(RECIPES[2].passesFor(10)).toBe(1);
-    expect(sizeOf(RECIPES[0], RECIPES[0].defaultSize)).toBe("768p");
+    expect(RECIPES.map(recipe => sizeOf(recipe, recipe.defaultSize))).toEqual(["480p", "480p", "512p", "480p"]);
   });
 
   it("sends the chosen pictures and nothing else", () => {
