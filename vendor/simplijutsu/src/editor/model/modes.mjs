@@ -42,7 +42,7 @@ const mode = (id, { fallbackLabel, fallbacks, sound, slots, range, compareStart,
   vagueSentences: Object.freeze(vagueSentences),
 });
 
-export const MODE_ORDER = Object.freeze(['people', 'things', 'restyle', 'motion']);
+export const MODE_ORDER = Object.freeze(['people', 'things', 'motion']);
 
 export const MODES = Object.freeze({
   people: mode('people', {

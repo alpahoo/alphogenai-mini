@@ -1,6 +1,6 @@
 import { randomInt } from "node:crypto";
 import { graphHash, InputError, type Graph } from "./template";
-import { FILE_TYPES, LIMITS, MAX_SENTENCE, MIN_SECONDS, SIMPLIJUTSU_RUNTIME, timeLimit, type StudioMode } from "@/lib/simplijutsu/config";
+import { FILE_TYPES, LIMITS, MAX_SENTENCE, MIN_SECONDS, SIMPLIJUTSU_RUNTIME, SWITCHED_OFF, timeLimit, type StudioMode } from "@/lib/simplijutsu/config";
 
 const VIDEO = Object.entries(FILE_TYPES).filter(([mime]) => mime.startsWith("video/")).map(([, ext]) => ext);
 const IMAGE = Object.entries(FILE_TYPES).filter(([mime]) => mime.startsWith("image/")).map(([, ext]) => ext);
@@ -22,6 +22,7 @@ export function resolveSimplijutsu(input: unknown, owner: string) {
   const clip = (source.clip && typeof source.clip === "object" ? source.clip : {}) as Record<string, unknown>;
   const limits = typeof source.mode === "string" && Object.hasOwn(LIMITS, source.mode) ? LIMITS[source.mode as StudioMode] : null;
   if (!limits) throw new InputError("Fonction inconnue");
+  if (SWITCHED_OFF.includes(source.mode as string)) throw new InputError("Cette fonction est désactivée");
   if (typeof clip.start !== "number" || !Number.isFinite(clip.start) || clip.start < 0) throw new InputError("Extrait invalide");
   if (typeof clip.seconds !== "number") throw new InputError("Extrait invalide");
   const start = milliseconds(clip.start), seconds = milliseconds(clip.seconds);

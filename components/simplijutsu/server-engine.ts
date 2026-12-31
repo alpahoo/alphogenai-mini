@@ -1,6 +1,6 @@
 import type { RunState } from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
 import { createClient } from "@/lib/supabase/client";
-import { failureText, type RunView } from "@/lib/simplijutsu/config";
+import { failureText, SWITCHED_OFF, type RunView } from "@/lib/simplijutsu/config";
 import { createListeners, runState, type StudioEngine } from "./engine";
 
 const API = "/api/admin/simplijutsu";
@@ -29,6 +29,12 @@ export function stateOf(run: RunView): RunState {
     case "cancelled": return runState({ status: "cancelled", ...at });
     default: return runState({ status: "failed", ...at, pass: part, error: { code: run.error_code ?? "FAILED", message: failureText(run.error_code) } });
   }
+}
+
+/** The last visit, without the choice of a function switched off since: its clip and its takes are kept. */
+export function savedSession(text: string | null): object | null {
+  const saved = JSON.parse(text ?? "null") as { mode?: string } | null;
+  return saved && SWITCHED_OFF.includes(saved.mode ?? "") ? { ...saved, mode: "people" } : saved;
 }
 
 /** Our server and our GPU. Nothing is lost when the page closes: runs live in the database, files in private storage. */
@@ -95,7 +101,7 @@ export function createServerEngine(): StudioEngine {
       runs.delete(id);
     },
     session: {
-      load: () => JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null"),
+      load: () => savedSession(localStorage.getItem(SESSION_KEY)),
       save: state => localStorage.setItem(SESSION_KEY, JSON.stringify(state)),
     },
     dispose() {

@@ -20,6 +20,10 @@ const CHANGES = {
     what: "without the two rules on html, body and #root, which would restyle the whole site",
     apply: text => `/* Changed for AlphoGen, see UPSTREAM.md. */\n${text.replaceAll(/^(html, body, #root|body) \{.*\}\n/gm, "")}`,
   },
+  "src/editor/model/modes.mjs": {
+    what: "`restyle` is out of MODE_ORDER: \"Style\" is switched off (SWITCHED_OFF in lib/simplijutsu/config.ts)",
+    apply: text => text.replace("'people', 'things', 'restyle', 'motion'", "'people', 'things', 'motion'"),
+  },
 };
 
 const walk = dir => readdirSync(dir).flatMap(name => { const full = join(dir, name); return statSync(full).isDirectory() ? walk(full) : [full]; });

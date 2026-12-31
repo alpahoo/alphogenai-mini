@@ -1,5 +1,9 @@
 # Studio Remplacer (admin only)
 
+**"Style" is switched off** (owner's choice, 31 Dec 2026, to be replaced later): 2 renders of 2 started on the sent picture instead of the clip.
+No tab, no card, and the server refuses it; the engine keeps it. To bring it back: `SWITCHED_OFF` in `lib/simplijutsu/config.ts`,
+the `modes.mjs` change in `tools/sync-simplijutsu.mjs` (then run it), and the card columns in `studio.css`.
+
 `/admin/studio/replace`: SimpliJutsu's own page and engine (person, thing, style, motion), on our server and our GPU.
 Closed by default: without `COMFY_SIMPLIJUTSU_ENABLED=true` the page is a simulation, with no render and no cost.
 

@@ -30,7 +30,7 @@
 .sj-page .is-locked .sj-segmented.is-disabled, .sj-page .is-locked .sj-slot.is-disabled .sj-slot__tile,
 .sj-page .is-locked .sj-sentence.is-disabled .sj-sentence__input, .sj-page .is-locked .sj-check.is-disabled { opacity: 1; }
 
-/* The first screen: the drop zone and the four cards use the room there is. */
+/* The first screen: the drop zone and the cards use the room there is. */
 .sj-page .sj-empty > .sj-dropzone, .sj-page .sj-empty__modes { width: min(100%, 1180px); }
 .sj-page .sj-empty { justify-content: safe center; }
 .sj-page .sj-empty__modes { gap: 16px; container-type: inline-size; }
@@ -42,7 +42,7 @@
 .sj-page .sj-dropzone__hint, .sj-page .sj-dropzone__error { font-size: 17px; line-height: 1.45; }
 .sj-page .sj-dropzone .sj-btn { min-height: 46px; padding: 0 22px; font-size: 17px; }
 .sj-page .sj-modecards { grid-template-columns: 1fr 1fr; gap: 16px; }
-@container (min-width: 880px) { .sj-page .sj-modecards { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@container (min-width: 880px) { .sj-page .sj-modecards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .sj-page .sj-modecard { gap: 10px; padding: 20px; }
 .sj-page .sj-modecard__title { font-size: 19px; }
 .sj-page .sj-modecard__body { font-size: 16px; line-height: 1.45; }

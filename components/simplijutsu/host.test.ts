@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "@/vendor/simplijutsu/locales/en.json";
 import * as contract from "@/vendor/simplijutsu/src/editor/hostContract.mjs";
-import { MODES } from "@/vendor/simplijutsu/src/editor/model/modes.mjs";
+import { MODE_ORDER, MODES } from "@/vendor/simplijutsu/src/editor/model/modes.mjs";
 import { sizeFor } from "@/vendor/simplijutsu/src/editor/model/selectors.mjs";
 import type { StudioEngine } from "./engine";
 import { createHost, requestFor } from "./host";
+import { SWITCHED_OFF } from "@/lib/simplijutsu/config";
 import { RECIPES, sizeOf } from "./recipes";
+import { savedSession } from "./server-engine";
 import { createSimulatedEngine } from "./simulated-engine";
 import { createTexts } from "./texts";
 
@@ -26,7 +28,15 @@ describe("the studio host", () => {
     expect(() => contract.assertHost(createHost(engine, () => {}))).not.toThrow();
   });
 
-  it("offers the four functions with their own lengths and parts", () => {
+  it("shows every function but the ones switched off, even after an older visit", () => {
+    expect(MODE_ORDER).toEqual(Object.keys(MODES).filter(mode => !SWITCHED_OFF.includes(mode)));
+    expect(savedSession(null)).toBeNull();
+    expect(savedSession('{"mode":"motion","takes":[1]}')).toEqual({ mode: "motion", takes: [1] });
+    const old = savedSession('{"mode":"restyle","screen":"takes","takes":[1]}');
+    expect(old).toEqual({ mode: "people", screen: "takes", takes: [1] });
+  });
+
+  it("knows the four functions with their own lengths and parts", () => {
     expect(RECIPES.map(recipe => recipe.mode)).toEqual(Object.keys(MODES));
     expect(RECIPES.map(recipe => recipe.range.max)).toEqual([30, 30, 10, 30]);
     // From 4 to 30 s, as @simpligen/workflow-core 0.4.2 plans it.

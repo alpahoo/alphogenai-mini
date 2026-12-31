@@ -6,4 +6,5 @@ Copyright 2026 SimpliGen, Apache License 2.0 (LICENSE). Their name and logo are 
 Do not edit these files: run `node tools/sync-simplijutsu.mjs <checkout>`. Changed files:
 
 - `src/host/slots.css`: without the two rules on html, body and #root, which would restyle the whole site.
+- `src/editor/model/modes.mjs`: `restyle` is out of MODE_ORDER: "Style" is switched off (SWITCHED_OFF in lib/simplijutsu/config.ts).
 - `guides.json`: their `guides/*.md`, word for word, in one file.
