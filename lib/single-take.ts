@@ -15,18 +15,18 @@ export type TakeResolution = (typeof TAKE_RESOLUTIONS)[number];
 
 export const CAMERAS = {
   push_in: {
-    label: "Slow push-in",
+    label: "Avancée lente",
     prompt: "one very slow, smooth cinematic push-in on a dolly toward the main character, with a barely perceptible handheld breathing, from the framing of the input image to a chest-up shot",
   },
   drift: {
-    label: "Light handheld",
+    label: "À la main, légère",
     prompt: "an almost still camera held by hand, with a barely perceptible breathing movement; the framing stays that of the input image",
   },
   pull_out: {
-    label: "Slow pull-out",
+    label: "Recul lent",
     prompt: "one very slow, smooth cinematic pull-out on a dolly away from the main character, starting from the framing of the input image",
   },
-  still: { label: "Fixed", prompt: "a locked camera on a tripod; the framing stays exactly that of the input image" },
+  still: { label: "Fixe", prompt: "a locked camera on a tripod; the framing stays exactly that of the input image" },
 } as const;
 export type CameraKey = keyof typeof CAMERAS;
 
@@ -90,20 +90,20 @@ export class TakeInputError extends Error {}
 
 function text(value: unknown, label: string, max: number, required: boolean): string {
   const clean = typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim() : "";
-  if (required && !clean) throw new TakeInputError(`${label} is required.`);
-  if (clean.length > max) throw new TakeInputError(`${label}: ${max} characters at most.`);
+  if (required && !clean) throw new TakeInputError(`${label} : à remplir.`);
+  if (clean.length > max) throw new TakeInputError(`${label} : ${max} caractères au maximum.`);
   return clean;
 }
 
 function choice<T extends string | number>(value: unknown, allowed: readonly T[], label: string): T {
-  if (!allowed.includes(value as T)) throw new TakeInputError(`${label}: choose one of ${allowed.join(", ")}.`);
+  if (!allowed.includes(value as T)) throw new TakeInputError(`${label} : choisissez parmi ${allowed.join(", ")}.`);
   return value as T;
 }
 
 function list(value: unknown, label: string, max: number): Record<string, unknown>[] {
   if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) throw new TakeInputError(`${label}: a list is required.`);
-  if (value.length > max) throw new TakeInputError(`${label}: ${max} at most.`);
+  if (!Array.isArray(value)) throw new TakeInputError(`${label} : une liste est attendue.`);
+  if (value.length > max) throw new TakeInputError(`${label} : ${max} au maximum.`);
   return value.map((item) => (item && typeof item === "object" ? item as Record<string, unknown> : {}));
 }
 
@@ -113,31 +113,31 @@ const oneLine = (value: string) => value.replace(/["“”«»]/g, "'").replace(
 const references = (value: unknown, label: string, max: number): TakeReference[] =>
   list(value, label, max).map((item, i) => ({
     url: text(item.url, `${label} ${i + 1}`, MAX_URL, true),
-    note: oneLine(text(item.note, `${label} ${i + 1}, what to take from it`, MAX_NOTE, true)),
+    note: oneLine(text(item.note, `${label} ${i + 1}, ce qu'il faut en prendre`, MAX_NOTE, true)),
   }));
 
 /** Without it the price would be wrong, so nothing can be sent. */
 function videoSeconds(value: unknown, label: string): number {
   const seconds = Number(value);
-  if (!(seconds > 0) || !Number.isFinite(seconds)) throw new TakeInputError(`${label}: its length cannot be read, so its price cannot either. Use an MP4 (H.264) file.`);
+  if (!(seconds > 0) || !Number.isFinite(seconds)) throw new TakeInputError(`${label} : sa durée est illisible, donc son prix aussi. Utilisez un fichier MP4 (H.264).`);
   return seconds;
 }
 
 function parseVideos(value: unknown): TakeVideo[] {
-  const raw = list(value, "Reference video", MAX_VIDEOS);
-  return references(value, "Reference video", MAX_VIDEOS).map((r, i) => ({ ...r, seconds: videoSeconds(raw[i].seconds, `Reference video ${i + 1}`) }));
+  const raw = list(value, "Vidéo de référence", MAX_VIDEOS);
+  return references(value, "Vidéo de référence", MAX_VIDEOS).map((r, i) => ({ ...r, seconds: videoSeconds(raw[i].seconds, `Vidéo de référence ${i + 1}`) }));
 }
 
 function parseVoices(value: unknown): TakeVoice[] {
-  const voices = list(value, "Voice", MAX_VOICES).map((item, i) => {
+  const voices = list(value, "Voix", MAX_VOICES).map((item, i) => {
     const seconds = Number(item.seconds);
-    if (!(seconds >= VOICE_MIN_SECONDS)) throw new TakeInputError(`Voice ${i + 1}: the recording must last ${VOICE_MIN_SECONDS} seconds or more.`);
-    return { url: text(item.url, `Voice ${i + 1}`, MAX_URL, true), name: oneLine(text(item.name, `Voice ${i + 1}, whose voice it is`, MAX_NAME, true)), seconds };
+    if (!(seconds >= VOICE_MIN_SECONDS)) throw new TakeInputError(`Voix ${i + 1} : l'enregistrement doit durer au moins ${VOICE_MIN_SECONDS} secondes.`);
+    return { url: text(item.url, `Voix ${i + 1}`, MAX_URL, true), name: oneLine(text(item.name, `Voix ${i + 1}, à qui elle est`, MAX_NAME, true)), seconds };
   });
   if (sumSeconds(voices) > VOICES_MAX_TOTAL_SECONDS) {
-    throw new TakeInputError(`The voice recordings must not last more than ${VOICES_MAX_TOTAL_SECONDS} seconds together.`);
+    throw new TakeInputError(`Les enregistrements de voix ne doivent pas dépasser ${VOICES_MAX_TOTAL_SECONDS} secondes au total.`);
   }
-  if (new Set(voices.map((v) => v.name.toLowerCase())).size !== voices.length) throw new TakeInputError("Two voices have the same name.");
+  if (new Set(voices.map((v) => v.name.toLowerCase())).size !== voices.length) throw new TakeInputError("Deux voix portent le même nom.");
   return voices;
 }
 
@@ -152,34 +152,34 @@ export const takeUrls = (i: TakeInputs): string[] =>
 
 /** Addresses are only trimmed here: the server checks them with `takeUrls`. */
 export function parseTakeInputs(body: Record<string, unknown>): TakeInputs {
-  const mode = choice(body.mode, TAKE_MODES, "Start from");
+  const mode = choice(body.mode, TAKE_MODES, "Point de départ");
   const refs = mode === "references";
-  const provider = choice(body.provider ?? "muapi", Object.keys(TAKE_PROVIDERS) as TakeProvider[], "Provider");
-  if (provider === "metaso" && mode === "extend") throw new TakeInputError("Metaso cannot continue a video: choose MuAPI.");
-  const images = refs ? references(body.images, "Reference image", MAX_IMAGES) : [];
+  const provider = choice(body.provider ?? "muapi", Object.keys(TAKE_PROVIDERS) as TakeProvider[], "Fournisseur");
+  if (provider === "metaso" && mode === "extend") throw new TakeInputError("Metaso ne sait pas continuer une vidéo : choisissez MuAPI.");
+  const images = refs ? references(body.images, "Image de référence", MAX_IMAGES) : [];
   const videos = refs ? parseVideos(body.videos) : [];
   const voices = refs ? parseVoices(body.voices) : [];
-  if (refs && images.length + videos.length === 0) throw new TakeInputError("Add at least one reference image or video.");
+  if (refs && images.length + videos.length === 0) throw new TakeInputError("Ajoutez au moins une image ou une vidéo de référence.");
   if (provider === "metaso" && sumSeconds(videos) > METASO_VIDEOS_MAX_SECONDS) {
-    throw new TakeInputError("Metaso accepts 45 seconds of reference videos together at most.");
+    throw new TakeInputError("Metaso accepte 45 secondes de vidéos de référence au total.");
   }
   if (voices.length > 0 && body.voices_agreed !== true) {
-    throw new TakeInputError("Confirm that each voice is yours, or that its owner agreed.");
+    throw new TakeInputError("Confirmez que chaque voix est la vôtre, ou que son propriétaire est d'accord.");
   }
   return {
     provider, mode, images, videos, voices,
     voices_agreed: voices.length > 0,
-    image_url: mode === "image" ? text(body.image_url, "Start image", MAX_URL, true) : "",
-    video_url: mode === "extend" ? text(body.video_url, "Video to continue", MAX_URL, true) : "",
-    video_seconds: mode === "extend" ? videoSeconds(body.video_seconds, "Video to continue") : 0,
+    image_url: mode === "image" ? text(body.image_url, "Image de départ", MAX_URL, true) : "",
+    video_url: mode === "extend" ? text(body.video_url, "Vidéo à continuer", MAX_URL, true) : "",
+    video_seconds: mode === "extend" ? videoSeconds(body.video_seconds, "Vidéo à continuer") : 0,
     aspect: refs ? choice(body.aspect, TAKE_ASPECTS, "Format") : "16:9",
-    scene: text(body.scene, "Scene", MAX_SCENE, true),
-    offscreen: text(body.offscreen, "Person off camera", MAX_OFFSCREEN, false),
+    scene: text(body.scene, "Scène", MAX_SCENE, true),
+    offscreen: text(body.offscreen, "Personne hors champ", MAX_OFFSCREEN, false),
     script: text(body.script, "Script", MAX_SCRIPT, true),
-    camera: choice(body.camera, Object.keys(CAMERAS) as CameraKey[], "Camera"),
-    language: choice(body.language, Object.keys(LANGUAGES) as LanguageKey[], "Language"),
-    seconds: choice(body.seconds, TAKE_SECONDS, "Length"),
-    resolution: choice(body.resolution, TAKE_RESOLUTIONS, "Resolution"),
+    camera: choice(body.camera, Object.keys(CAMERAS) as CameraKey[], "Caméra"),
+    language: choice(body.language, Object.keys(LANGUAGES) as LanguageKey[], "Langue"),
+    seconds: choice(body.seconds, TAKE_SECONDS, "Durée"),
+    resolution: choice(body.resolution, TAKE_RESOLUTIONS, "Définition"),
   };
 }
 
@@ -247,16 +247,16 @@ export function takeWarnings(i: TakeInputs): string[] {
   const out: string[] = [];
   const words = spokenWords(i.script);
   const end = scriptEnd(i.script);
-  if (words === 0) out.push("No line in quotation marks: nobody will speak, or the model will invent words.");
-  else if (words / i.seconds > MAX_WORDS_PER_SECOND) out.push(`${words} spoken words in ${i.seconds} s is too fast: shorten the lines or choose a longer take.`);
-  if (end === null) out.push("The script has no timing: start each line with its seconds, for example \"0-4s:\".");
-  else if (end > i.seconds) out.push(`The script runs to ${end} s but the take lasts ${i.seconds} s: the end would be cut.`);
-  if (i.mode === "references") out.push("The references guide the model: the framing may differ from your images. For an exact first frame, start from one image.");
-  if (i.mode === "extend") out.push("Time the script from 0: it only covers the new part. Faces and voices can change a little at the join.");
+  if (words === 0) out.push("Aucune réplique entre guillemets : personne ne parlera, ou le modèle inventera des mots.");
+  else if (words / i.seconds > MAX_WORDS_PER_SECOND) out.push(`${words} mots à dire en ${i.seconds} s, c'est trop rapide : raccourcissez les répliques ou choisissez une prise plus longue.`);
+  if (end === null) out.push("Le script n'a pas de minutage : commencez chaque ligne par ses secondes, par exemple « 0-4s: ».");
+  else if (end > i.seconds) out.push(`Le script va jusqu'à ${end} s mais la prise dure ${i.seconds} s : la fin serait coupée.`);
+  if (i.mode === "references") out.push("Les références guident le modèle : le cadrage peut différer de vos images. Pour une première image exacte, partez d'une seule image.");
+  if (i.mode === "extend") out.push("Minutez le script à partir de 0 : il ne couvre que la nouvelle partie. Les visages et les voix peuvent changer un peu au raccord.");
   const sent = Math.ceil(sentVideoSeconds(i));
-  if (sent > 0) out.push(`The ${sent} s of video you send count in the price, on top of the ${i.seconds} new seconds.${i.mode === "references" ? " Without a reference video, the take costs less." : ""}`);
+  if (sent > 0) out.push(`Les ${sent} s de vidéo envoyées comptent dans le prix, en plus des ${i.seconds} nouvelles secondes.${i.mode === "references" ? " Sans vidéo de référence, la prise coûte moins cher." : ""}`);
   const mute = i.voices.filter((v) => !i.script.toLowerCase().includes(v.name.toLowerCase()));
-  if (mute.length) out.push(`The script never names ${mute.map((v) => v.name).join(", ")}: the model cannot tell which lines use this voice.`);
-  if (i.offscreen && i.voices.length < 2) out.push("The two voices can come out almost alike, even when the prompt asks for a difference. Listen to them first.");
+  if (mute.length) out.push(`Le script ne nomme jamais ${mute.map((v) => v.name).join(", ")} : le modèle ne peut pas savoir quelles répliques utilisent cette voix.`);
+  if (i.offscreen && i.voices.length < 2) out.push("Les deux voix peuvent se ressembler beaucoup, même quand le texte demande une différence. Écoutez bien le résultat.");
   return out;
 }

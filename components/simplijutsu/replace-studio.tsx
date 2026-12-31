@@ -76,6 +76,8 @@ export function ReplaceStudio({ live = false }: { live?: boolean }) {
   });
   const guideText = useSyncExternalStore(guide.subscribe, guide.getSnapshot, guide.getSnapshot);
   useEffect(() => () => engine.dispose(), [engine]);
+  // The renders drawer opens the page on its history.
+  useEffect(() => { if (live && new URLSearchParams(window.location.search).has("historique")) setAccount(true); }, [live]);
 
   return (
     <div className="sj-page">

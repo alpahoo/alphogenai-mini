@@ -283,8 +283,8 @@ describe("following", () => {
 describe("balance", () => {
   it("says when the account cannot pay, at either provider", async () => {
     balance = 0.5; credits.left = 41.85;
-    expect((await post({ action: "quote", ...form })).body.warnings[0]).toContain("Only $0.50 left at MuAPI for $0.75");
-    expect((await post({ action: "quote", ...form, provider: "metaso" })).body.warnings[0]).toContain("Only 41.85 credits left at Metaso for 393.45");
+    expect((await post({ action: "quote", ...form })).body.warnings[0].replace(/\s/g, " ")).toContain("Il ne reste que 0,50 $US chez MuAPI pour 0,75 $US");
+    expect((await post({ action: "quote", ...form, provider: "metaso" })).body.warnings[0]).toContain("Il ne reste que 41.85 crédits chez Metaso pour 393.45");
   });
   it("still gives the price when the balance cannot be read", async () => {
     balance = Number.NaN; credits.left = Number.NaN;
@@ -387,7 +387,7 @@ describe("director", () => {
     director = reply;
     const res = await ask();
     expect(res.status).toBe(status);
-    expect(res.body.error).toMatch(/Ask again|busy/);
+    expect(res.body.error).toMatch(/Redemandez|redemandez/);
   });
   it("asks for a script or a wish first", async () => {
     expect((await ask({ take: { ...form, script: "" }, wishes: " " })).status).toBe(400);

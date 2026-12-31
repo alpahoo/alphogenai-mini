@@ -36,7 +36,7 @@ export function parseDirectorRequest(body: Record<string, unknown>): DirectorReq
     language: Object.hasOwn(LANGUAGES, String(t.language)) ? (t.language as DirectorInputs["language"]) : "fr",
   };
   const wishes = text(body.wishes, MAX_WISHES).trim();
-  if (!take.script.trim() && !wishes) throw new DirectorError(400, "Write a first script, or tell the director what you want.");
+  if (!take.script.trim() && !wishes) throw new DirectorError(400, "Écrivez un premier script, ou dites au réalisateur ce que vous voulez.");
   const answers = list(body.answers, 3).map((a) => ({ question: text(a.question, 300), answer: text(a.answer, 300) })).filter((a) => a.answer.trim());
   return { take, wishes, answers };
 }
@@ -44,7 +44,7 @@ export function parseDirectorRequest(body: Record<string, unknown>): DirectorReq
 /** `tokens`: what the gateway says it used, to know the real cost. */
 export async function askDirector(request: DirectorRequest): Promise<DirectorReply & { model: string; tokens: number | null }> {
   const url = process.env.RESEARCH_LLM_GATEWAY_URL, token = process.env.RESEARCH_LLM_SERVICE_TOKEN;
-  if (!url || !token) throw new DirectorError(503, "The director is not configured (RESEARCH_LLM_GATEWAY_URL).");
+  if (!url || !token) throw new DirectorError(503, "Le réalisateur n'est pas configuré (RESEARCH_LLM_GATEWAY_URL).");
   const model = process.env.SINGLE_TAKE_DIRECTOR_MODEL || DEFAULT_MODEL;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -55,7 +55,7 @@ export async function askDirector(request: DirectorRequest): Promise<DirectorRep
       body: JSON.stringify({ model, max_tokens: MAX_TOKENS, temperature: 0.4, messages: directorMessages(request) }),
       signal: controller.signal,
     });
-    if (!res.ok) throw new DirectorError(502, res.status === 429 ? "The director is busy: ask again in a minute." : `The director did not answer (${res.status}).`);
+    if (!res.ok) throw new DirectorError(502, res.status === 429 ? "Le réalisateur est occupé : redemandez dans une minute." : `Le réalisateur n'a pas répondu (${res.status}).`);
     const data = (await res.json()) as { choices?: { message?: { content?: string } }[]; usage?: { total_tokens?: number }; model?: string };
     const content = data.choices?.[0]?.message?.content ?? "";
     try {
@@ -63,6 +63,6 @@ export async function askDirector(request: DirectorRequest): Promise<DirectorRep
     } catch (e) { throw new DirectorError(502, (e as Error).message); }
   } catch (e) {
     if (e instanceof DirectorError) throw e;
-    throw new DirectorError(504, controller.signal.aborted ? "The director took too long. Ask again." : "The director could not be reached.");
+    throw new DirectorError(504, controller.signal.aborted ? "Le réalisateur a mis trop de temps. Redemandez." : "Le réalisateur est injoignable.");
   } finally { clearTimeout(timer); }
 }
