@@ -36,6 +36,12 @@ describe("a SimpliJutsu render request", () => {
     expect(() => resolveSimplijutsu({ ...good, ...change }, owner)).toThrow();
   });
 
+  it("is refused for a function switched off", () => {
+    const style = { ...good, mode: "restyle", size: "704p", pictures: [file(2, "png")], clip: { ...good.clip, seconds: 5 } };
+    expect(() => resolveSimplijutsu(style, owner)).toThrow("Cette fonction est désactivée");
+    expect(() => resolveSimplijutsu({ ...style, mode: "motion", size: "768p" }, owner)).not.toThrow();
+  });
+
   it("follows the page's and the engine's own limits", () => {
     for (const recipe of RECIPES) {
       const limits = LIMITS[recipe.mode as keyof typeof LIMITS];

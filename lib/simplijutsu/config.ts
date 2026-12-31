@@ -3,6 +3,9 @@ import { ACCESS_ENGINES } from "@/lib/comfy/access-engines";
 
 export const SIMPLIJUTSU_RUNTIME = "simplijutsu-video@1";
 export type StudioMode = "people" | "things" | "restyle" | "motion";
+/** Switched off by the owner on 31 December 2026: "Style" did not follow the clip's first picture in 2 renders of 2.
+ *  Its tab and card are left out by tools/sync-simplijutsu.mjs. Old Style renders stay in the history. */
+export const SWITCHED_OFF: readonly string[] = ["restyle"];
 
 /** What a render needs, as fields the server can check: never a graph. */
 export type RenderRequest = {
