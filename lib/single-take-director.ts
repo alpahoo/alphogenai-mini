@@ -147,6 +147,17 @@ export function whoSpeaksBlock(i: DirectorInputs): string | null {
   return `WHO SPEAKS: one voice at a time, never two together, never overlapping. ${say.join(" ")} Each line is spoken once, by its speaker only.${keep}`;
 }
 
+/** One timed moment of the script, spoken or silent, for the page's timeline. */
+export interface ScriptMoment { from: number; to: number; start: number; end: number; lines: ScriptLine[] }
+export function scriptMoments(script: string, names: string[]): ScriptMoment[] {
+  const spoken = scriptLines(script, names);
+  return blocks(script).flatMap((b) => {
+    const m = TIMED.exec(b.text);
+    const end = b.start + b.text.length;
+    return m ? [{ from: Number(m[1]), to: Number(m[2]), start: b.start, end, lines: spoken.filter((l) => l.end > b.start && l.end <= end) }] : [];
+  });
+}
+
 /** Advice on the take as it is in the form. Empty when the script follows the method. */
 export function directorNotes(i: DirectorInputs): DirectorNote[] {
   const notes: DirectorNote[] = [];
@@ -166,8 +177,8 @@ export function directorNotes(i: DirectorInputs): DirectorNote[] {
     const best = spelled.find((w) => w === w.toUpperCase()) ?? spelled[0];
     notes.push({
       id: `voice-name-${n}`, level: "fix",
-      text: `Voice ${n + 1} is named ${name}, but the script writes ${best}. Use exactly the same spelling, accents and capitals included, so the model ties this voice to its lines.`,
-      fix: { label: `Rename the voice ${best}`, patch: { voices: i.voices.map((x, k) => (k === n ? { ...x, name: best } : x)) } },
+      text: `La voix ${n + 1} s'appelle ${name}, mais le script écrit ${best}. Gardez exactement la même écriture, accents et majuscules compris, pour que le modèle relie cette voix à ses répliques.`,
+      fix: { label: `Renommer la voix ${best}`, patch: { voices: i.voices.map((x, k) => (k === n ? { ...x, name: best } : x)) } },
     });
   });
 
@@ -175,9 +186,9 @@ export function directorNotes(i: DirectorInputs): DirectorNote[] {
   for (const l of lines) {
     const where = l.moment ? ` (${l.moment})` : "";
     if (!l.speaker) {
-      notes.push({ id: `speaker-${l.end}`, level: "fix", text: `"${short(l.text)}"${where}: no character is named just before this line. Write who says it, for example "${main ?? "VINCENT"} says:".` });
+      notes.push({ id: `speaker-${l.end}`, level: "fix", text: `« ${short(l.text)} »${where} : aucun personnage n'est nommé juste avant cette réplique. Écrivez qui la dit, par exemple « ${main ?? "VINCENT"} says: ».` });
     } else if (l.unclear) {
-      notes.push({ id: `speaker-${l.end}`, level: "fix", text: `"${short(l.text)}"${where}: the last name before this line is ${l.speaker}, but as the one looked at or spoken to. Write who says it just before the line.` });
+      notes.push({ id: `speaker-${l.end}`, level: "fix", text: `« ${short(l.text)} »${where} : le dernier nom avant cette réplique est ${l.speaker}, mais comme la personne regardée ou à qui on parle. Écrivez qui la dit juste avant.` });
     }
   }
 
@@ -187,7 +198,7 @@ export function directorNotes(i: DirectorInputs): DirectorNote[] {
   for (const [text, count] of seen) {
     if (count > 1) {
       const line = lines.find((l) => fold(l.text) === text)!;
-      notes.push({ id: `twice-${text}`, level: "fix", text: `"${short(line.text)}" is in quotation marks ${count} times: the model may say it ${count} times. Keep the quotation marks only where it is spoken.` });
+      notes.push({ id: `twice-${text}`, level: "fix", text: `« ${short(line.text)} » est entre guillemets ${count} fois : le modèle peut la dire ${count} fois. Ne gardez les guillemets que là où elle est dite.` });
     }
   }
 
@@ -204,8 +215,8 @@ export function directorNotes(i: DirectorInputs): DirectorNote[] {
       [...bare].sort((a, b) => b.end - a.end).forEach((l) => { fixed = fixed.slice(0, l.end) + sentence + fixed.slice(l.end); });
       notes.push({
         id: "lips-closed", level: "fix",
-        text: `${bare.length} of the ${theirs.length} line${theirs.length > 1 ? "s" : ""} of ${off} do${bare.length === 1 ? "es" : ""} not say that ${main} keeps the lips closed meanwhile (${[...new Set(bare.map((l) => l.moment || "start"))].join(", ")}). Without it, ${main} may mouth ${off}'s words.`,
-        fix: { label: "Add it after each of these lines", patch: { script: fixed.slice(0, MAX_SCRIPT) } },
+        text: `${bare.length} réplique${bare.length > 1 ? "s" : ""} de ${off} sur ${theirs.length} ne précise${bare.length > 1 ? "nt" : ""} pas que ${main} garde les lèvres fermées pendant ce temps (${[...new Set(bare.map((l) => l.moment || "début"))].join(", ")}). Sans cela, ${main} peut articuler les mots de ${off}.`,
+        fix: { label: "L'ajouter après chacune de ces répliques", patch: { script: fixed.slice(0, MAX_SCRIPT) } },
       });
     }
     // A mouth movement written in a moment where the person off camera speaks.
@@ -219,7 +230,7 @@ export function directorNotes(i: DirectorInputs): DirectorNote[] {
           const from = Math.max(0, low.lastIndexOf(":", m.index) + 1, low.lastIndexOf(",", m.index) + 1, low.lastIndexOf(" … ", m.index) + 3);
           notes.push({
             id: `mouth-${b.start}`, level: "fix",
-            text: `${b.moment || "At the start"}: "${short(s.slice(from).trim(), 80)}" is written in the same moment as a line of ${off}. The model may make ${main} move the lips on ${off}'s words: move it to a moment when nobody speaks, or remove it.`,
+            text: `${b.moment || "Au début"} : « ${short(s.slice(from).trim(), 80)} » est écrit au même moment qu'une réplique de ${off}. Le modèle peut faire bouger les lèvres de ${main} sur les mots de ${off} : déplacez-le à un moment où personne ne parle, ou retirez-le.`,
           });
           break;
         }
@@ -232,15 +243,15 @@ export function directorNotes(i: DirectorInputs): DirectorNote[] {
     const block = whoSpeaksBlock(i);
     notes.push({
       id: "who-speaks", level: "advice",
-      text: "End the script with a WHO SPEAKS block: one voice at a time, and how many times each character speaks, and when.",
-      ...(block ? { fix: { label: "Add it, written from the script", patch: { script: `${script.trimEnd()}\n\n${block}`.slice(0, MAX_SCRIPT) } } } : {}),
+      text: "Terminez le script par un bloc WHO SPEAKS : une voix à la fois, combien de fois chaque personnage parle, et quand.",
+      ...(block ? { fix: { label: "L'ajouter, écrit d'après le script", patch: { script: `${script.trimEnd()}\n\n${block}`.slice(0, MAX_SCRIPT) } } } : {}),
     });
   }
   if (off && !/framing/i.test(script)) {
     notes.push({
       id: "framing", level: "advice",
-      text: `End the script with a FRAMING block: what must stay in the frame until the last second (for example ${off}'s shoulder at the edge of the frame).`,
-      fix: { label: "Add it", patch: { script: `${script.trimEnd()}\n\nFRAMING: ${off} stays as the scene describes, at the edge of the frame, for the whole take, until the last second.`.slice(0, MAX_SCRIPT) } },
+      text: `Terminez le script par un bloc FRAMING : ce qui doit rester dans le cadre jusqu'à la dernière seconde (par exemple l'épaule de ${off} au bord du cadre).`,
+      fix: { label: "L'ajouter", patch: { script: `${script.trimEnd()}\n\nFRAMING: ${off} stays as the scene describes, at the edge of the frame, for the whole take, until the last second.`.slice(0, MAX_SCRIPT) } },
     });
   }
 
@@ -248,22 +259,22 @@ export function directorNotes(i: DirectorInputs): DirectorNote[] {
   const thin = blocks(script).filter((b) => b.moment && hasQuote(b.text)
     && b.text.replace(QUOTE, " ").replace(TIMED, "").split(/\s+/).filter(Boolean).length < 10);
   if (thin.length) {
-    notes.push({ id: "acting", level: "advice", text: `Describe the acting at ${thin.map((b) => b.moment).join(", ")}: gaze, head, eyelids, mouth, jaw, breathing, silences, intention. The more precise, the better the acting.` });
+    notes.push({ id: "acting", level: "advice", text: `Décrivez le jeu à ${thin.map((b) => b.moment).join(", ")} : regard, tête, paupières, bouche, mâchoire, respiration, silences, intention. Plus c'est précis, meilleur est le jeu.` });
   }
 
   const end = scriptEnd(script);
   if (end !== null && end < i.seconds - 2) {
-    notes.push({ id: "end", level: "advice", text: `The script stops at ${end} s for a ${i.seconds}-second take: say what happens until the end, or the model will invent it.` });
+    notes.push({ id: "end", level: "advice", text: `Le script s'arrête à ${end} s pour une prise de ${i.seconds} s : dites ce qui se passe jusqu'à la fin, sinon le modèle l'inventera.` });
   }
 
   if (i.mode === "references") {
-    if (i.images.length > 3) notes.push({ id: "images", level: "advice", text: "Three sharp, cinematic images at most worked best: one for the face, framing and light, one or two for an attitude." });
+    if (i.images.length > 3) notes.push({ id: "images", level: "advice", text: "Trois images nettes et cinématographiques au maximum ont donné le meilleur résultat : une pour le visage, le cadrage et la lumière, une ou deux pour une attitude." });
     i.images.forEach((_, n) => {
       if (n > 0 && !new RegExp(`\\bImage${n + 1}\\b`).test(script)) {
-        notes.push({ id: `image-${n}`, level: "advice", text: `Image${n + 1} is never called in the script: write "as in Image${n + 1}" at the moment of that attitude.` });
+        notes.push({ id: `image-${n}`, level: "advice", text: `Image${n + 1} n'est jamais appelée dans le script : écrivez « as in Image${n + 1} » au moment de cette attitude.` });
       }
     });
-    if (i.videos.length) notes.push({ id: "videos", level: "advice", text: "For now, takes are better without a reference video: its seconds are billed, and the model copies its timing. Prefer sharp, cinematic images." });
+    if (i.videos.length) notes.push({ id: "videos", level: "advice", text: "Pour l'instant, les prises sont meilleures sans vidéo de référence : ses secondes sont facturées et le modèle copie son rythme. Préférez des images nettes et cinématographiques." });
   }
   return notes;
 }
@@ -343,9 +354,9 @@ export function parseDirectorReply(raw: string, take: DirectorInputs): DirectorR
   const body = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   const start = body.indexOf("{"), end = body.lastIndexOf("}");
   let data: Record<string, unknown>;
-  try { data = JSON.parse(body.slice(start, end + 1)); } catch { throw new Error("The director's answer could not be read. Ask again."); }
+  try { data = JSON.parse(body.slice(start, end + 1)); } catch { throw new Error("La réponse du réalisateur est illisible. Redemandez."); }
   const script = recountWhoSpeaks(str(data.script, MAX_SCRIPT), take);
-  if (!script) throw new Error("The director sent no script. Ask again.");
+  if (!script) throw new Error("Le réalisateur n'a pas envoyé de script. Redemandez.");
   const questions = (Array.isArray(data.questions) ? data.questions : []).slice(0, 3).flatMap((q) => {
     const question = str((q as Record<string, unknown>)?.question, 300);
     const options = (Array.isArray((q as Record<string, unknown>)?.options) ? (q as { options: unknown[] }).options : []).map((o) => str(o, 120)).filter(Boolean).slice(0, 4);

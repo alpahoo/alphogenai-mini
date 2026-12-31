@@ -6,6 +6,7 @@ import { HappyWanSubmitError, isPublicHttps, type SingleTakeInput } from "@/lib/
 import { muapiBalance, muapiKeyIsTest, pollMuapi, quoteMuapiSingleTake, submitMuapiSingleTake } from "@/lib/happywan-muapi";
 import { isMetasoTask, metasoBalance, pollMetaso, quoteMetasoSingleTake, submitMetasoSingleTake } from "@/lib/happywan-metaso";
 import { DirectorError, askDirector, directorEnabled, parseDirectorRequest } from "@/lib/single-take-director-llm";
+import { usd } from "@/lib/renders";
 import { TakeInputError, buildTakePrompt, parseTakeInputs, sentVideoSeconds, takeUrls, takeWarnings, type TakeInputs, type TakeProvider } from "@/lib/single-take";
 
 /**
@@ -60,7 +61,6 @@ function maxCents(): number {
   const n = Number(process.env.SINGLE_TAKE_MAX_CENTS);
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : DEFAULT_MAX_CENTS;
 }
-const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 const age = (iso: string) => Date.now() - new Date(iso).getTime();
 
 export async function GET(request: NextRequest) {
@@ -74,7 +74,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       enabled: true,
       director: directorEnabled(),
-      provider_warnings: { muapi: await muapiKeyWarning(), metaso: process.env.METASO_API_KEY ? null : "METASO_API_KEY is missing in Vercel: you can see Metaso's price, but nothing can be sent." } satisfies Record<TakeProvider, string | null>,
+      provider_warnings: { muapi: await muapiKeyWarning(), metaso: process.env.METASO_API_KEY ? null : "METASO_API_KEY manque dans Vercel : le prix de Metaso s'affiche, mais rien ne peut être envoyé." } satisfies Record<TakeProvider, string | null>,
       takes: ((data ?? []) as TakeRow[]).map(publicTake),
     });
   } catch (e) { return failure(e); }
@@ -83,19 +83,19 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (auth.response) return auth.response;
-  if (!enabled()) return NextResponse.json({ error: "Single take is switched off." }, { status: 404 });
+  if (!enabled()) return NextResponse.json({ error: "Plan unique est désactivé." }, { status: 404 });
   try {
     const body = (await request.json().catch(() => ({})) ?? {}) as Record<string, unknown>;
     if (body.action === "quote") return NextResponse.json(await quote(readInputs(body)));
     if (body.action === "direct") {
-      if (!directorEnabled()) throw new HttpError(404, "The director is switched off (SINGLE_TAKE_DIRECTOR_ENABLED).");
+      if (!directorEnabled()) throw new HttpError(404, "Le réalisateur est désactivé (SINGLE_TAKE_DIRECTOR_ENABLED).");
       return NextResponse.json(await askDirector(parseDirectorRequest(body)));
     }
     const service = createServiceClient();
     if (body.action === "start") return NextResponse.json({ take: await start(service, body, auth.user.id) }, { status: 202 });
     if (body.action === "poll") return NextResponse.json({ take: await poll(service, body.id, auth.user.id) });
     if (body.action === "close") return NextResponse.json({ take: await close(service, body.id, auth.user.id) });
-    throw new HttpError(400, "Unknown action.");
+    throw new HttpError(400, "Action inconnue.");
   } catch (e) { return failure(e); }
 }
 
@@ -104,20 +104,20 @@ function failure(e: unknown) {
   if (e instanceof DirectorError) return NextResponse.json({ error: e.message }, { status: e.status });
   if (e instanceof TakeInputError) return NextResponse.json({ error: e.message }, { status: 400 });
   console.error("[single-take]", e);
-  return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  return NextResponse.json({ error: "Erreur du serveur. Réessayez." }, { status: 500 });
 }
 
 async function muapiKeyWarning(): Promise<string | null> {
-  if (!process.env.MUAPI_API_KEY) return "MUAPI_API_KEY is missing: nothing can be sent.";
+  if (!process.env.MUAPI_API_KEY) return "MUAPI_API_KEY manque : rien ne peut être envoyé.";
   return (await muapiKeyIsTest()) === true
-    ? "MUAPI_API_KEY is a TEST key: it returns a fake image instead of a video. Nothing will be sent until the real key is in place."
+    ? "MUAPI_API_KEY est une clé de TEST : elle renvoie une fausse image au lieu d'une vidéo. Rien ne sera envoyé tant que la vraie clé n'est pas en place."
     : null;
 }
 
 function readInputs(body: Record<string, unknown>): TakeInputs {
   const inputs = parseTakeInputs(body);
   const bad = takeUrls(inputs).find((url) => !isPublicHttps(url));
-  if (bad) throw new HttpError(400, `A public https:// address is required, not: ${bad.slice(0, 120)}`);
+  if (bad) throw new HttpError(400, `Il faut une adresse https:// publique, pas : ${bad.slice(0, 120)}`);
   return inputs;
 }
 
@@ -136,7 +136,7 @@ async function priceOf(inputs: TakeInputs): Promise<{ cents: number; credits?: n
   try { return inputs.provider === "metaso" ? await quoteMetasoSingleTake(take) : { cents: await quoteMuapiSingleTake(take) }; } catch (e) {
     if (e instanceof HappyWanSubmitError) throw new HttpError(503, e.message);
     console.warn("[single-take] price", e);
-    throw new HttpError(502, "The provider's price is unavailable right now. Nothing was sent.");
+    throw new HttpError(502, "Le prix du fournisseur est indisponible pour le moment. Rien n'a été envoyé.");
   }
 }
 
@@ -144,10 +144,10 @@ async function priceOf(inputs: TakeInputs): Promise<{ cents: number; credits?: n
 async function balanceWarning(price: { cents: number; credits?: number }): Promise<string[]> {
   if (price.credits !== undefined) {
     const left = await metasoBalance();
-    return left !== null && left < price.credits ? [`Only ${left} credits left at Metaso for ${price.credits} needed: top up first, or the take will be refused.`] : [];
+    return left !== null && left < price.credits ? [`Il ne reste que ${left} crédits chez Metaso pour ${price.credits} nécessaires : rechargez d'abord, sinon la prise sera refusée.`] : [];
   }
   const left = await muapiBalance();
-  return left !== null && left * 100 < price.cents ? [`Only $${left.toFixed(2)} left at MuAPI for ${usd(price.cents)} needed: top up first, or the take will be refused.`] : [];
+  return left !== null && left * 100 < price.cents ? [`Il ne reste que ${usd(left * 100)} chez MuAPI pour ${usd(price.cents)} nécessaires : rechargez d'abord, sinon la prise sera refusée.`] : [];
 }
 
 async function quote(inputs: TakeInputs) {
@@ -162,15 +162,15 @@ async function quote(inputs: TakeInputs) {
 async function start(service: Service, body: Record<string, unknown>, userId: string) {
   const inputs = readInputs(body);
   const id = typeof body.id === "string" && UUID.test(body.id) ? body.id.toLowerCase() : null;
-  if (!id) throw new HttpError(400, "Ask for the price first.");
+  if (!id) throw new HttpError(400, "Demandez d'abord le prix.");
   const { cents } = await priceOf(inputs);
-  if (cents > maxCents()) throw new HttpError(400, `This take costs ${usd(cents)}, above the ${usd(maxCents())} cap.`);
-  if (body.confirm_cents !== cents) throw new HttpError(409, `The price is now ${usd(cents)}. Confirm this amount to start.`);
+  if (cents > maxCents()) throw new HttpError(400, `Cette prise coûte ${usd(cents)}, au-dessus du plafond de ${usd(maxCents())}.`);
+  if (body.confirm_cents !== cents) throw new HttpError(409, `Le prix est maintenant de ${usd(cents)}. Confirmez ce montant pour lancer.`);
 
   const { data: doubtful, error: doubtError } = await service.from(TABLE).select("id").eq("user_id", userId).eq("status", "uncertain").limit(1);
   if (doubtError) throw doubtError;
   if (doubtful?.length) {
-    throw new HttpError(409, "A previous take may have been billed without an answer. Check it, then close it in the list before paying again.");
+    throw new HttpError(409, "Une prise précédente a peut-être été facturée sans réponse. Vérifiez-la, puis fermez-la dans la liste avant de payer à nouveau.");
   }
 
   const take = takeOf(inputs);
@@ -179,7 +179,7 @@ async function start(service: Service, body: Record<string, unknown>, userId: st
     seconds: inputs.seconds, resolution: inputs.resolution, cents,
   });
   if (insertError) {
-    if ((insertError as { code?: string }).code === "23505") throw new HttpError(409, "A take is already being made: wait for it to finish.");
+    if ((insertError as { code?: string }).code === "23505") throw new HttpError(409, "Une prise est déjà en cours : attendez qu'elle se termine.");
     throw insertError;
   }
 
@@ -203,9 +203,9 @@ async function start(service: Service, body: Record<string, unknown>, userId: st
 /** The administrator has looked at the provider's dashboard: the doubtful take no longer blocks a new one. */
 async function close(service: Service, rawId: unknown, userId: string) {
   const row = await load(service, rawId, userId);
-  if (row.status !== "uncertain") throw new HttpError(409, "Only a doubtful take can be closed.");
+  if (row.status !== "uncertain") throw new HttpError(409, "Seule une prise incertaine peut être fermée.");
   const { error } = await service.from(TABLE)
-    .update({ status: "failed", error_message: "Closed after a check with the provider." }).eq("id", row.id).eq("status", "uncertain");
+    .update({ status: "failed", error_message: "Fermée après vérification chez le fournisseur." }).eq("id", row.id).eq("status", "uncertain");
   if (error) throw error;
   return publicTake(await load(service, row.id, userId));
 }
@@ -217,7 +217,7 @@ async function poll(service: Service, rawId: unknown, userId: string) {
     if (error) throw error;
   };
   if (row.status === "submitting" && age(row.updated_at) > STUCK_SUBMIT_MS) {
-    await mark({ status: "uncertain", error_message: "Interrupted while sending: it may have been billed." });
+    await mark({ status: "uncertain", error_message: "Interrompue pendant l'envoi : elle a peut-être été facturée." });
   }
   // A doubtful take that has an address can still be finished: asking again is free.
   if (row.status_url && (row.status === "processing" || row.status === "uncertain")) {
@@ -238,7 +238,7 @@ async function poll(service: Service, rawId: unknown, userId: string) {
 
 async function expire(row: TakeRow, mark: (patch: Record<string, unknown>) => Promise<void>) {
   if (row.status === "processing" && age(row.created_at) > STUCK_PROCESSING_MS) {
-    await mark({ status: "uncertain", error_message: "No result after one hour. It may have been billed: check again, or look at the provider's dashboard." });
+    await mark({ status: "uncertain", error_message: "Aucun résultat après une heure. Elle a peut-être été facturée : vérifiez à nouveau, ou regardez le tableau de bord du fournisseur." });
   }
 }
 
@@ -248,7 +248,7 @@ async function load(service: Service, id: unknown, userId: string): Promise<Take
     ? await service.from(TABLE).select("*").eq("id", id.toLowerCase()).eq("user_id", userId).maybeSingle()
     : { data: null, error: null };
   if (error) throw error;
-  if (!data) throw new HttpError(404, "Take not found.");
+  if (!data) throw new HttpError(404, "Prise introuvable.");
   return data as TakeRow;
 }
 

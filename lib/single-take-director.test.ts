@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { characters, directorMessages, directorNotes, offCamera, onCamera, parseDirectorReply, scriptLines, whoSpeaksBlock, type DirectorInputs } from "./single-take-director";
+import { characters, directorMessages, directorNotes, offCamera, onCamera, parseDirectorReply, scriptLines, scriptMoments, whoSpeaksBlock, type DirectorInputs } from "./single-take-director";
 
 const fixture = (name: string) => readFileSync(join(__dirname, "__fixtures__", name), "utf8").trim();
 /** The script of take 7df36c8f: Vincent mouthed Théo's "Maman". */
@@ -53,10 +53,10 @@ describe("directorNotes", () => {
   it("finds what went wrong in the take where Vincent mouthed Maman", () => {
     const notes = directorNotes(take({ script: V1, voices: [voice("VINCENT"), voice("THéO")] }));
     const text = notes.map((n) => n.text).join("\n");
-    expect(text).toContain("Voice 2 is named THéO, but the script writes");
-    expect(text).toMatch(/27-30s: "[^"]*lips part slightly/);
+    expect(text).toContain("La voix 2 s'appelle THéO, mais le script écrit");
+    expect(text).toMatch(/27-30s : « [^»]*lips part slightly/);
     expect(notes.some((n) => n.id === "lips-closed")).toBe(true);
-    expect(text).toMatch(/"Ça ferme dans six minutes\." \(38-42s\): the last name before this line is TH/);
+    expect(text).toMatch(/« Ça ferme dans six minutes\. » \(38-42s\) : le dernier nom avant cette réplique est TH/);
     expect(notes.some((n) => n.id === "who-speaks")).toBe(true);
     expect(notes.some((n) => n.id === "framing")).toBe(true);
   });
@@ -87,13 +87,13 @@ describe("directorNotes", () => {
   it("asks for a named speaker, a single quotation and the acting", () => {
     const notes = directorNotes(take({ script: '0-5s: "Bonjour." VINCENT says: "Bonjour."' }));
     expect(notes.map((n) => n.id)).toEqual(expect.arrayContaining(["twice-bonjour.", "acting", "end"]));
-    expect(notes.find((n) => n.id.startsWith("speaker-"))!.text).toContain("no character is named just before this line");
+    expect(notes.find((n) => n.id.startsWith("speaker-"))!.text).toContain("aucun personnage n'est nommé juste avant cette réplique");
   });
 
   it("advises on images and reference videos", () => {
     const t = take({ script: V2.replaceAll("Image3", "the image"), videos: [{ url: "https://cdn.test/v.mp4", note: "x", seconds: 5 }], images: Array(4).fill(take().images[0]) });
     expect(ids(t)).toEqual(expect.arrayContaining(["images", "image", "videos"]));
-    expect(directorNotes(t).find((n) => n.id === "image-2")!.text).toContain("Image3 is never called");
+    expect(directorNotes(t).find((n) => n.id === "image-2")!.text).toContain("Image3 n'est jamais appelée");
   });
 
   it("says nothing about an empty script", () => expect(directorNotes(take({ script: " " }))).toEqual([]));
@@ -132,6 +132,15 @@ describe("the director (language model)", () => {
   });
 
   it.each([["not json"], ['{"questions":[]}'], ['{"script":"  "}']])("refuses an unusable answer: %s", (raw) => {
-    expect(() => parseDirectorReply(raw, take())).toThrow(/Ask again/);
+    expect(() => parseDirectorReply(raw, take())).toThrow(/Redemandez/);
+  });
+});
+
+describe("scriptMoments", () => {
+  it("gives the timeline every timed moment, silences included, and where it is written", () => {
+    const script = '0-4s: VINCENT says: "Nom."\n4-7s: Silence.\n\nWHO SPEAKS: one voice.';
+    const moments = scriptMoments(script, ["VINCENT"]);
+    expect(moments.map((m) => [m.from, m.to, m.lines.map((l) => l.text)])).toEqual([[0, 4, ["Nom."]], [4, 7, []]]);
+    expect(script.slice(moments[1].start, moments[1].end).trim()).toBe("4-7s: Silence.");
   });
 });

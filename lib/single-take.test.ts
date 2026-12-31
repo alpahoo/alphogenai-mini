@@ -39,8 +39,8 @@ describe("provider", () => {
     expect(buildTakePrompt(make(refs))).not.toMatch(/[图视音]/);
   });
   it("says that the videos sent are in the price", () => {
-    expect(takeWarnings(make(refs)).join()).toContain("The 5 s of video you send count in the price");
-    expect(takeWarnings(make({ ...refs, videos: [] })).join()).not.toContain("count in the price");
+    expect(takeWarnings(make(refs)).join()).toContain("Les 5 s de vidéo envoyées comptent dans le prix");
+    expect(takeWarnings(make({ ...refs, videos: [] })).join()).not.toContain("comptent dans le prix");
   });
 });
 
@@ -95,12 +95,12 @@ describe("advice", () => {
   });
   it("has nothing to say about a well-paced take with one voice", () => expect(takeWarnings(make({ offscreen: "" }))).toEqual([]));
   it("points out silence, speed, overflow and look-alike voices", () => {
-    expect(takeWarnings(make({ script: "0-5s: silence" }))[0]).toMatch(/nobody will speak/);
-    expect(takeWarnings(make({ seconds: 5, script: `0-5s: "${"mot ".repeat(20)}"` }))[0]).toMatch(/too fast/);
-    expect(takeWarnings(make({ seconds: 10 })).join()).toMatch(/runs to 15 s/);
-    expect(takeWarnings(make()).join()).toMatch(/almost alike/);
-    expect(takeWarnings(make(refs)).join()).not.toMatch(/almost alike|never names/);
-    expect(takeWarnings(make(voice({ name: "Julie" }))).join()).toMatch(/never names Julie/);
-    expect(takeWarnings(make({ mode: "extend", video_url: "https://cdn.test/a.mp4", video_seconds: 9 })).join()).toMatch(/Time the script from 0/);
+    expect(takeWarnings(make({ script: "0-5s: silence" }))[0]).toMatch(/personne ne parlera/);
+    expect(takeWarnings(make({ seconds: 5, script: `0-5s: "${"mot ".repeat(20)}"` }))[0]).toMatch(/trop rapide/);
+    expect(takeWarnings(make({ seconds: 10 })).join()).toMatch(/va jusqu'à 15 s/);
+    expect(takeWarnings(make()).join()).toMatch(/se ressembler beaucoup/);
+    expect(takeWarnings(make(refs)).join()).not.toMatch(/se ressembler beaucoup|ne nomme jamais/);
+    expect(takeWarnings(make(voice({ name: "Julie" }))).join()).toMatch(/ne nomme jamais Julie/);
+    expect(takeWarnings(make({ mode: "extend", video_url: "https://cdn.test/a.mp4", video_seconds: 9 })).join()).toMatch(/Minutez le script à partir de 0/);
   });
 });
