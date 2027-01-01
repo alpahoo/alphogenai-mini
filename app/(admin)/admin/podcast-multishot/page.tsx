@@ -13,7 +13,7 @@ import {
   BLOCK_STATUS, IMAGES, PROVIDERS, RUN_STATUS, SHOTS, call, dateOf, isWorking, missingInput, nameOf, soundOf, spokenLines, toPay,
   type Block, type Form, type Line, type Names, type PodcastItem, type Provider, type Quote, type RunItem, type Snapshot,
 } from "./shared";
-import { VoiceFix } from "./voice-fix";
+import { VoiceFix } from "@/components/voice-fix/voice-fix";
 
 const POLL_MS = 15_000;
 const EMPTY: Form = { podcast_id: "", wide_url: "", host_url: "", guest_url: "", host_name: "", guest_name: "", host_look: "", guest_look: "", block_seconds: 30, provider: "metaso" };
@@ -175,11 +175,15 @@ function PodcastMultishot() {
   if (view === "block" && heard.state === "ready") times.current = { key: timesKey, lines: heard.lines, seconds: heard.seconds };
   const known = times.current?.key === timesKey ? times.current : null;
 
+  const blockLines = block?.lines;
+  const fixLines = useMemo(() => (blockLines ?? []).map((l) => ({ role: l.role, name: nameOf(l.role, { host_name: snap?.host_name, guest_name: snap?.guest_name }), text: l.text, tone: l.role === "host" ? "on" as const : "off" as const })), [blockLines, snap?.host_name, snap?.guest_name]);
+  const fixTarget = useMemo(() => (runId ? { run_id: runId, block_index: blockIndex } : null), [runId, blockIndex]);
+
   if (enabled === null) return <div className="grid h-full place-items-center p-6 text-sm text-muted-foreground">{error ?? "Chargement…"}</div>;
   if (!enabled) return <div className="grid h-full place-items-center p-6 text-sm text-muted-foreground">Le podcast multi-plans est désactivé (PODCAST_HAPPYWAN_ENABLED).</div>;
 
   const canFix = !!snap && !!block?.video_url && !!block.lines?.length && !block.text_changed && known?.lines.length === block.lines.length && ["active", "failed", "done"].includes(snap.run.status);
-  if (fixing !== null && canFix) return <VoiceFix key={timesKey} runId={snap.run.id} block={block} names={snap} spans={known!.lines} seconds={known!.seconds} firstLine={fixing} onClose={() => setFixing(null)} onChanged={reload} />;
+  if (fixing !== null && canFix && fixTarget) return <VoiceFix key={timesKey} target={fixTarget} title={`Bloc ${block.index + 1}`} videoUrl={block.video_url!} written={fixLines} spans={known!.lines} seconds={known!.seconds} firstLine={fixing} onClose={() => setFixing(null)} onChanged={reload} />;
 
   const active = snap?.run.status === "active";
   const canClose = active || snap?.run.status === "failed";

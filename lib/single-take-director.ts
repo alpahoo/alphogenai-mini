@@ -158,6 +158,12 @@ export function scriptMoments(script: string, names: string[]): ScriptMoment[] {
   });
 }
 
+/** The spoken lines in order, each with the person who says it. A line nobody clearly says is a person of its own. */
+export function spokenBy(script: string, names: string[]): { role: string; name: string | null; text: string; from: number; to: number }[] {
+  return scriptMoments(script, names).flatMap((m) => m.lines.map((l) => ({ name: l.speaker, clear: !!l.speaker && !l.unclear, text: l.text, from: m.from, to: m.to })))
+    .map(({ clear, ...l }, i) => ({ ...l, role: clear ? fold(l.name!) : `?${i}` }));
+}
+
 /** Advice on the take as it is in the form. Empty when the script follows the method. */
 export function directorNotes(i: DirectorInputs): DirectorNote[] {
   const notes: DirectorNote[] = [];

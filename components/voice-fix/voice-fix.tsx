@@ -5,15 +5,24 @@ import { Play, Square } from "lucide-react";
 import { ScriptTimeline, type Moment } from "@/components/tool-frame/strip";
 import { ProgressCard, useNow } from "@/components/tool-frame/stage";
 import { Button, Field, Hint, Note, Reason, Segmented, Step, ToolFrame } from "@/components/tool-frame/tool-frame";
-import { GAIN_MAX, SHIFT_MAX, TAKES, TEXT_MAX, clamp, isOpen, lineWindow, voiceSamples, type Fix, type Span } from "@/lib/voice-fix";
-import { nameOf, type Block, type Names } from "./shared";
+import { GAIN_MAX, SHIFT_MAX, TAKES, TEXT_MAX, JOINED, clamp, isOpen, lineWindow, sampleOf, voiceSamples, type Fix, type Span } from "@/lib/voice-fix";
 import { useMix, useSound, type Voice } from "./use-mix";
 
 const API = "/api/admin/voice-fixes";
 type Listing = { enabled: boolean; video_url: string; corrected: boolean; fixes: Fix[] };
 /** How the chosen take is laid. */
 type Laid = { shift: number; from: number; to: number; gain_db: number };
-type Props = { runId: string; block: Block; names: Names; /** When each line is heard. */ spans: Span[]; seconds: number; firstLine: number; onClose: () => void; /** The block's video has changed. */ onChanged: () => void };
+/** One spoken line, as written. `role` tells people apart, `name` is shown. */
+export type FixLine = { role: string; name: string; text: string; tone: Moment["tone"] };
+type Props = {
+  /** Whose video it is: a block of a podcast run, or a single take. */
+  target: { run_id: string; block_index: number } | { take_id: string };
+  title: string; videoUrl: string; written: FixLine[];
+  /** When each line is heard. */
+  spans: Span[]; seconds: number; firstLine: number; onClose: () => void;
+  /** The video has been replaced. */
+  onChanged: () => void;
+};
 
 const secs = (s: number) => `${s.toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
 const signed = (n: number, unit: string) => `${n > 0 ? "+" : ""}${n} ${unit}`;
@@ -61,8 +70,8 @@ function useDrag(lane: RefObject<HTMLDivElement | null>, width: number, move: (s
 }
 
 /** « Corriger la voix »: one line of a finished block said again, adjusted on the picture, then kept or not. */
-export function VoiceFix({ runId, block, names, spans, seconds, firstLine, onClose, onChanged }: Props) {
-  const lines = useMemo(() => (block.lines ?? []).map((l, i) => ({ ...l, from: spans[i].from, to: spans[i].to })), [block.lines, spans]);
+export function VoiceFix({ target, title, videoUrl, written, spans, seconds, firstLine, onClose, onChanged }: Props) {
+  const lines = useMemo(() => written.map((l, i) => ({ ...l, from: spans[i].from, to: spans[i].to })), [written, spans]);
   const [line, setLine] = useState(clamp(firstLine, 0, lines.length - 1));
   const [texts, setTexts] = useState<Record<number, string>>({});
   const [sample, setSample] = useState<Record<number, number>>({});
@@ -77,8 +86,8 @@ export function VoiceFix({ runId, block, names, spans, seconds, firstLine, onClo
   const lane = useRef<HTMLDivElement>(null);
   const { playing, at, play, stop, seek } = useMix(video);
 
-  const where = `${API}?run_id=${encodeURIComponent(runId)}&block=${block.index}`;
-  const take_ = useCallback((next: Listing) => { setList(next); if (next.video_url !== block.video_url) onChanged(); }, [block.video_url, onChanged]);
+  const where = `${API}?${"take_id" in target ? `take_id=${encodeURIComponent(target.take_id)}` : `run_id=${encodeURIComponent(target.run_id)}&block=${target.block_index}`}`;
+  const take_ = useCallback((next: Listing) => { setList(next); if (next.video_url !== videoUrl) onChanged(); }, [videoUrl, onChanged]);
   useEffect(() => { void ask<Listing>(where).then(take_).catch((e: Error) => setError(e.message)); }, [where, take_]);
   const open = list?.fixes.find(isOpen);
   const working = !!open;
@@ -92,7 +101,7 @@ export function VoiceFix({ runId, block, names, spans, seconds, firstLine, onClo
   const send = async (body: Record<string, unknown>) => {
     if (lock.current) return;
     lock.current = true; setBusy(true); setError(null);
-    try { take_(await ask<Listing>(API, { ...body, run_id: runId, block_index: block.index })); }
+    try { take_(await ask<Listing>(API, { ...body, ...target })); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { lock.current = false; setBusy(false); }
   };
@@ -136,7 +145,7 @@ export function VoiceFix({ runId, block, names, spans, seconds, firstLine, onClo
   };
   const choose = (id: string) => { stop(); setHear("after"); setPicked((p) => ({ ...p, [line]: id })); };
 
-  const person = nameOf(lines[line].role, names);
+  const person = lines[line].name;
   const text = texts[line] ?? current?.fix.text ?? lines[line].text;
   const samples = voiceSamples(lines, line);
   const chosen = sample[line] ?? samples[0];
@@ -146,14 +155,14 @@ export function VoiceFix({ runId, block, names, spans, seconds, firstLine, onClo
   const failed = list?.fixes.filter((f) => f.line === line && f.error).at(-1);
   const unchanged = !!current?.used && !!settings && !!current.fix.choice
     && (["shift", "from", "to", "gain_db"] as const).every((k) => Math.abs(settings[k] - current.fix.choice![k]) < 0.0015);
-  const moments: Moment[] = lines.map((l) => ({ from: l.from, to: l.to, title: nameOf(l.role, names), text: `« ${l.text} »`, tone: l.role === "host" ? "on" : "off" }));
+  const moments: Moment[] = lines.map((l) => ({ from: l.from, to: l.to, title: l.name, text: `« ${l.text} »`, tone: l.tone }));
   const closed = list && !list.enabled;
-  const cannot = closed ? "Le moteur de voix n'est pas encore relié à AlphoGen." : samples.length === 0 ? `Il faut au moins 3 secondes de la voix de ${person} dans ce bloc pour la copier.` : !text.trim() ? "Écrivez le texte à dire." : null;
+  const cannot = closed ? "Le moteur de voix n'est pas encore relié à AlphoGen." : samples.length === 0 ? `Il faut au moins 3 secondes de la voix de ${person} dans cette vidéo pour la copier.` : !text.trim() ? "Écrivez le texte à dire." : null;
 
   return (
-    <ToolFrame title="Corriger la voix" tagline={`Bloc ${block.index + 1}, la vidéo n'est pas refaite.`}
+    <ToolFrame title="Corriger la voix" tagline={`${title}, l'image n'est pas refaite.`}
       inputs={<>
-        <Step n={1} title="La réplique" actions={<Button kind="quiet" onClick={() => { stop(); onClose(); }}>Revenir au bloc</Button>}>
+        <Step n={1} title="La réplique" actions={<Button kind="quiet" onClick={() => { stop(); onClose(); }}>Fermer</Button>}>
           <Hint>{person}, de {secs(lines[line].from)} à {secs(lines[line].to)}. Choisissez une autre réplique dans le déroulé.</Hint>
           <textarea className="tf-input" aria-label="Texte à redire" rows={4} maxLength={TEXT_MAX} value={text} onChange={(e) => setTexts((t) => ({ ...t, [line]: e.target.value }))} />
           <Hint>Écrivez un mot comme il se prononce s&apos;il est mal dit, par exemple « Lumen cinq ». Gardez la même phrase : les lèvres ne changent pas.</Hint>
@@ -163,8 +172,8 @@ export function VoiceFix({ runId, block, names, spans, seconds, firstLine, onClo
             <Field label="Voix copiée sur"><select className="tf-input" value={chosen} onChange={(e) => setSample((s) => ({ ...s, [line]: Number(e.target.value) }))}>
               {samples.map((i) => <option key={i} value={i}>{i === line ? "Cette réplique" : `« ${lines[i].text.slice(0, 48)}${lines[i].text.length > 48 ? "…" : ""} »`}</option>)}
             </select></Field>)}
-          <Hint>{samples.length > 0 ? `La voix de ${person} est copiée depuis cette vidéo. Prenez un passage bien prononcé.` : `Aucun passage assez long pour copier la voix de ${person}.`}</Hint>
-          {chosen !== undefined && <Button icon={<Play size={14} aria-hidden="true" />} disabled={!base.buffer} onClick={() => listen("before", false, lines[chosen])}>Écouter ce passage</Button>}
+          <Hint>{samples.length > 0 ? chosen === JOINED ? `Les répliques de ${person} sont courtes : sa voix est copiée sur plusieurs, mises bout à bout.` : `La voix de ${person} est copiée depuis cette vidéo. Prenez un passage bien prononcé.` : `Aucun passage assez long pour copier la voix de ${person}.`}</Hint>
+          {chosen !== undefined && <Button icon={<Play size={14} aria-hidden="true" />} disabled={!base.buffer} onClick={() => { if (chosen !== JOINED) return listen("before", false, lines[chosen]); if (base.buffer) void play(base.buffer, null, 0, seconds, sampleOf(lines, line, JOINED, seconds).parts); }}>{chosen === JOINED ? "Écouter ces passages" : "Écouter ce passage"}</Button>}
         </Step>
         {settings && (
           <Step n={3} title="Les ajustements">
@@ -178,7 +187,7 @@ export function VoiceFix({ runId, block, names, spans, seconds, firstLine, onClo
         <Button kind={choices.length > 0 ? "secondary" : "main"} loading={busy && !saving} disabled={!list || working || !!cannot} onClick={() => { stop(); setPicked((p) => { const n = { ...p }; delete n[line]; return n; }); void send({ action: "create", line, text, spans, ...(chosen !== undefined ? { sample: chosen } : {}) }); }}>
           {choices.length > 0 ? `Préparer ${TAKES} autres prises` : `Préparer ${TAKES} prises`}</Button>
         {cannot ? <Reason warn>{cannot}</Reason>
-          : open && !mine ? <Reason>Une autre réplique de ce bloc est en cours.</Reason>
+          : open && !mine ? <Reason>Une autre réplique de cette vidéo est en cours.</Reason>
           : <Reason>Gratuit : la voix est fabriquée par votre ordinateur, en deux à trois minutes.</Reason>}
       </>}
       bar={<>
@@ -186,7 +195,7 @@ export function VoiceFix({ runId, block, names, spans, seconds, firstLine, onClo
         <span className="tf-row">
           {playing ? <Button icon={<Square size={13} aria-hidden="true" />} onClick={stop}>Arrêter</Button> : <>
             <Button icon={<Play size={14} aria-hidden="true" />} disabled={!base.buffer} onClick={() => listen(hear)}>La réplique</Button>
-            <Button icon={<Play size={14} aria-hidden="true" />} disabled={!base.buffer} onClick={() => listen(hear, true)}>Tout le bloc</Button></>}
+            <Button icon={<Play size={14} aria-hidden="true" />} disabled={!base.buffer} onClick={() => listen(hear, true)}>Toute la vidéo</Button></>}
         </span>
       </>}
       strip={<>
@@ -219,12 +228,12 @@ export function VoiceFix({ runId, block, names, spans, seconds, firstLine, onClo
         ? <ProgressCard title={mine.status === "waiting" ? "En attente de votre ordinateur" : `Préparation de ${TAKES} prises`} percent={mine.progress} estimated={false} note="Vous pouvez quitter cette page : le travail continue." />
         : <div className="sj-player-fit"><div className="sj-player" style={{ "--sj-ratio": 16 / 9 } as React.CSSProperties}>
           {/* Its own sound stays off: the mix is played beside it. */}
-          <video ref={video} className="sj-player__video" src={block.video_url ?? undefined} muted playsInline preload="auto" aria-label="Vidéo du bloc" onClick={() => (playing ? stop() : listen(hear))}
+          <video ref={video} className="sj-player__video" src={videoUrl} muted playsInline preload="auto" aria-label="Vidéo" onClick={() => (playing ? stop() : listen(hear))}
             onLoadedMetadata={(e) => { const v = e.currentTarget; if (v.videoWidth && v.videoHeight) v.parentElement?.style.setProperty("--sj-ratio", String(v.videoWidth / v.videoHeight)); }} /></div></div>}
 
       <div className="sj-stage__takebar">
         <div className="sj-takeinfo"><span className="sj-takeinfo__name">{current ? `${person} : ${current.label.toLowerCase()}` : `${person} : voix d'origine`}</span>
-          <span className="sj-takeinfo__facts">{saving ? "Enregistrement en cours…" : open ? `Préparation : ${open.progress} %` : list?.corrected ? "Ce bloc contient une voix corrigée" : "Vidéo d'origine"}</span></div>
+          <span className="sj-takeinfo__facts">{saving ? "Enregistrement en cours…" : open ? `Préparation : ${open.progress} %` : list?.corrected ? "Cette vidéo contient une voix corrigée" : "Vidéo d'origine"}</span></div>
         <div className="sj-actionbar">
           {open && <Button kind="quiet" disabled={busy} onClick={() => void send({ action: "cancel", id: open.id })}>Annuler la demande</Button>}
           {!open && list?.corrected && <Button kind="quiet" disabled={busy} onClick={() => { stop(); void send({ action: "restore" }); }}>Revenir à l&apos;original</Button>}

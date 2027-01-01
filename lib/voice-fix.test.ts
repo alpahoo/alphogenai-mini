@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lineWindow, readChoice, readSpans, voiceSamples } from "./voice-fix";
+import { JOINED, lineWindow, readChoice, readSpans, sampleOf, voiceSamples } from "./voice-fix";
 
 const spans = [{ from: 0.3, to: 5.2 }, { from: 5.7, to: 12.9 }, { from: 13.3, to: 16.5 }, { from: 16.5, to: 23.6 }];
 const lines = spans.map((s, i) => ({ ...s, role: i % 2 ? "guest" : "host", text: `l${i}` }));
@@ -20,6 +20,13 @@ describe("voice fixes", () => {
     expect(voiceSamples(lines, 3)).toEqual([1, 3]);
     expect(voiceSamples(lines, 0)).toEqual([2, 0]);
     expect(voiceSamples([{ from: 0, to: 2, role: "host", text: "" }], 0)).toEqual([]);
+  });
+  it("joins the short lines of one person, without the faulty one when it can", () => {
+    const short = [0, 3, 6, 9, 12].map((from, i) => ({ from, to: from + 1.6, role: i % 2 ? "theo" : "vincent", text: `l${i}` }));
+    expect(voiceSamples(short, 0)).toEqual([JOINED]);
+    expect(sampleOf(short, 0, JOINED, 20)).toMatchObject({ text: "l2 l4", parts: [{ from: 5.7, to: 7.9 }, { from: 11.7, to: 13.9 }] });
+    expect(sampleOf(short, 1, JOINED, 20).text).toBe("l1 l3"); // too short without it
+    expect(voiceSamples(short.slice(0, 2), 1)).toEqual([]);
   });
   it("refuses a choice that would erase the rest", () => {
     const takes = [{ from: 17.2, to: 23.5, doubts: [] }];

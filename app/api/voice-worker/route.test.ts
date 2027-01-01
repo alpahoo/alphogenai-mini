@@ -19,18 +19,18 @@ function fakeService() {
   const table = (name: string) => {
     const filters: ((r: Row) => boolean)[] = [];
     let op = "select", payload: Row = {};
-    const clash = (id: unknown, block: unknown, status: unknown) => name === "voice_fixes" && OPEN.includes(String(status)) && db[name].some((r) => r.id !== id && r.block_id === block && OPEN.includes(String(r.status)));
+    const clash = (id: unknown, block: unknown, status: unknown) => name === "voice_fixes" && OPEN.includes(String(status)) && db[name].some((r) => r.id !== id && (r.take_id ?? r.block_id) === block && OPEN.includes(String(r.status)));
     const exec = () => {
       const rows = (db[name] ??= []);
       if (op === "insert") {
         const row: Row = { id: `fix-${++seq}`, status: "waiting", takes: [], choice: null, result_url: null, progress: 0, claim_id: null, claims: 0, error_message: null, created_at: new Date(seq).toISOString(), updated_at: new Date().toISOString(), ...payload };
-        if (clash(row.id, row.block_id, row.status)) return { data: null, error: { code: "23505" } };
+        if (clash(row.id, row.take_id ?? row.block_id, row.status)) return { data: null, error: { code: "23505" } };
         rows.push(row);
         return { data: [row], error: null };
       }
       const hit = rows.filter((r) => filters.every((f) => f(r)));
       if (op === "update") {
-        if (payload.status && hit.some((r) => clash(r.id, r.block_id, payload.status))) return { data: null, error: { code: "23505" } };
+        if (payload.status && hit.some((r) => clash(r.id, r.take_id ?? r.block_id, payload.status))) return { data: null, error: { code: "23505" } };
         hit.forEach((r) => Object.assign(r, { updated_at: new Date().toISOString() }, payload));
       }
       return { data: structuredClone(hit), error: null };
@@ -80,6 +80,43 @@ beforeEach(() => {
     podcast_multishot_blocks: [{ id: "b0", run_id: "run", block_index: 0, seconds: 29, status: "ready", attempt: 1, video_url: "https://r2.test/v1.mp4" }],
     voice_fixes: [],
   };
+});
+
+describe("voice corrections of a single take", () => {
+  const TIMES = [{ from: 0.5, to: 2 }, { from: 2.5, to: 4.1 }, { from: 5, to: 6.8 }, { from: 7.5, to: 9.2 }];
+  const take = async (body: Row) => { const r = await PAGE({ json: async () => ({ take_id: "t", ...body }) } as never); return { status: r.status, body: await r.json() }; };
+  const askTake = (line = 1, more: Row = {}) => take({ action: "create", line, text: "Morel, Théo", spans: TIMES, ...more });
+  const script = (who = "THÉO") => `0-5s: VINCENT says: "Nom, prénom." Then ${who} answers: "Morel, Théo."\n\n5-10s: VINCENT asks: "Le badge ?" Then THÉO answers: "C'est le tien."`;
+  const inputs = (more: Row = {}) => ({ mode: "references", language: "fr", scene: "", offscreen: "", voices: [{ name: "VINCENT" }, { name: "THÉO" }], script: script(), ...more });
+  const row = () => db.single_takes[0];
+  beforeEach(() => { db.single_takes = [{ id: "t", user_id: "admin", status: "ready", seconds: 10, video_url: "https://r2.test/t.mp4", inputs: inputs() }]; });
+
+  it("copies the voice from the person's short lines, and files it under the take only", async () => {
+    expect((await askTake()).status).toBe(200);
+    expect(db.voice_fixes[0]).toMatchObject({ take_id: "t" });
+    expect(db.voice_fixes[0]).not.toHaveProperty("run_id");
+    expect((await pc({ action: "claim" })).body.job.request).toMatchObject({ language: "fr", ref: { text: "Morel, Théo. C'est le tien.", parts: [{}, {}] } });
+  });
+
+  it("replaces the take's video once kept, and puts the original back", async () => {
+    await askTake(); const { id } = await makeTakes(2.5, 4.1);
+    expect((await take(keepBody(id, { from: 2.5, to: 4.1 }))).status).toBe(200);
+    const { job } = (await pc({ action: "claim" })).body;
+    await pc({ action: "saved", id, claim_id: job.claim_id });
+    expect(row().video_url).toMatch(/single-take\/t-voix-.+\.mp4$/);
+    expect((await take({ action: "restore" })).body).toMatchObject({ corrected: false, video_url: "https://r2.test/t.mp4" });
+  });
+
+  it("refuses a continued video, another language, an unknown voice and another administrator", async () => {
+    row().inputs = inputs({ mode: "extend" });
+    expect((await askTake()).body.error).toContain("continue une autre vidéo");
+    row().inputs = inputs({ language: "zh" });
+    expect((await askTake()).body.error).toContain("langue");
+    row().inputs = inputs({ script: '0-5s: "Nom, prénom." "Morel, Théo."\n\n5-10s: "Le badge ?" "Le tien."' });
+    expect((await askTake()).body.error).toContain("3 secondes"); // nobody knows who speaks: voices are never mixed
+    vi.mocked(requireAdmin).mockResolvedValue({ user: { id: "other", email: "o@test" } });
+    expect((await askTake()).status).toBe(404);
+  });
 });
 
 describe("voice corrections", () => {

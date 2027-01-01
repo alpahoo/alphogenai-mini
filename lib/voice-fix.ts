@@ -9,16 +9,22 @@ export const LINE_MAX = 20;
 export const TEXT_MAX = 400;
 export const SHIFT_MAX = 0.3;
 export const GAIN_MAX = 12;
+/** Languages the voice engine can both say and check. */
+export const VOICE_LANGUAGES = ["fr", "en", "es", "de", "it", "pt"];
+/** In place of a line: every line of the person put end to end, when none is long enough alone. */
+export const JOINED = -1;
 
 export type Span = { from: number; to: number };
 export type SpokenSpan = Span & { role: string; text: string };
+/** The voice to copy: one passage, or several put end to end. */
+export type VoiceRef = Span & { text: string; parts?: Span[] };
 export type FixStatus = "waiting" | "working" | "ready" | "save_waiting" | "saving" | "failed" | "cancelled";
 export type Take = Span & { doubts: string[] };
 export type Choice = Span & { take: number; shift: number; gain_db: number };
 /** A correction as the page sees it. */
 export type Fix = {
   id: string; line: number; text: string; status: FixStatus; progress: number; takes: Take[]; choice: Choice | null;
-  /** The block's current video is the one this correction made. */
+  /** The current video is the one this correction made. */
   applied: boolean; error: string | null; created_at: string; updated_at: string;
 };
 export const isOpen = (f: { status: FixStatus }) => ["waiting", "working", "save_waiting", "saving"].includes(f.status);
@@ -48,12 +54,33 @@ export function lineWindow(spans: Span[], index: number, seconds: number): Span 
   return { from: round(Math.max(0, from - Math.min(0.3, Math.max(0, from - before) / 2))), to: round(Math.max(to, to + Math.min(0.3, Math.max(0, after - to) / 2))) };
 }
 
-/** The lines that can serve as a voice sample: same person, long enough. The longest first, the faulty line last. */
+const length = (s: Span) => s.to - s.from;
+/** The person's lines, put end to end up to REF_MAX. The faulty one only when the others are too short. */
+function joined(lines: SpokenSpan[], index: number): number[] {
+  const fill = (own: number[]) => {
+    const kept: number[] = [];
+    let total = 0;
+    for (const i of own) if (total + length(lines[i]) + 0.6 * (kept.length + 1) <= REF_MAX) { kept.push(i); total += length(lines[i]); } // 0.6: what lineWindow may add
+    return total >= REF_MIN ? kept.sort((a, b) => a - b) : [];
+  };
+  const own = lines.map((_, i) => i).filter((i) => lines[i].role === lines[index].role).sort((a, b) => length(lines[b]) - length(lines[a]));
+  const others = fill(own.filter((i) => i !== index));
+  return others.length > 0 ? others : fill(own);
+}
+
+/** What can serve as a voice sample: the same person's lines, the longest first and the faulty one last, or JOINED when all are short. */
 export function voiceSamples(lines: SpokenSpan[], index: number): number[] {
-  const length = (i: number) => lines[i].to - lines[i].from;
-  return lines.map((_, i) => i)
-    .filter((i) => lines[i].role === lines[index].role && length(i) >= REF_MIN && length(i) <= REF_MAX)
-    .sort((a, b) => Number(a === index) - Number(b === index) || length(b) - length(a));
+  const alone = lines.map((_, i) => i)
+    .filter((i) => lines[i].role === lines[index].role && length(lines[i]) >= REF_MIN && length(lines[i]) <= REF_MAX)
+    .sort((a, b) => Number(a === index) - Number(b === index) || length(lines[b]) - length(lines[a]));
+  return alone.length > 0 ? alone : joined(lines, index).length > 0 ? [JOINED] : [];
+}
+
+/** The passages of the video a sample is made of. */
+export function sampleOf(lines: SpokenSpan[], index: number, sample: number, seconds: number): VoiceRef {
+  if (sample !== JOINED) return { ...lineWindow(lines, sample, seconds), text: lines[sample].text };
+  const kept = joined(lines, index), parts = kept.map((i) => lineWindow(lines, i, seconds));
+  return { from: parts[0].from, to: parts[parts.length - 1].to, text: kept.map((i) => lines[i].text).join(" "), parts };
 }
 
 /** How a take is laid on the video. Null when a value makes no sense. */

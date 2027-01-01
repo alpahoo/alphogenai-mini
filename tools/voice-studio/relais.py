@@ -43,8 +43,8 @@ def deposer(f, url, genre):
 
 def faire_prises(job, D, dire):
     r = job["request"]; ref = r["ref"]; telecharger(r["video_url"], D / "video.mp4")
-    d = {"video": str(D / "video.mp4"), "sortie": str(D / "prises"), "debut": r["from"], "fin": r["to"], "texte": r["text"], "prises": r["takes"], "graine": r["seed"], "apercu": False,
-         "modele": {"debut": ref["from"], "fin": min(ref["to"], ref["from"] + 15), "texte": ref["text"]}}
+    d = {"video": str(D / "video.mp4"), "sortie": str(D / "prises"), "debut": r["from"], "fin": r["to"], "texte": r["text"], "prises": r["takes"], "graine": r["seed"], "langue": r.get("language", "fr"), "apercu": False,
+         "modele": {"debut": ref["from"], "fin": min(ref["to"], ref["from"] + 15), "texte": ref["text"], "morceaux": [(x["from"], x["to"]) for x in ref.get("parts") or []]}}
     (D / "demande.json").write_text(json.dumps(d, ensure_ascii=False), "utf-8"); dire(5)
     # Un programme a part : toute la memoire est rendue des qu'il a fini.
     p = subprocess.Popen([sys.executable, "-u", str(ICI / "moteur.py"), str(D / "demande.json")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
