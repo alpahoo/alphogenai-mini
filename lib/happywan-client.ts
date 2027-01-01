@@ -1,6 +1,7 @@
 /**
- * HappyWan reference-to-video. Three providers sell the same model:
- *  - MuAPI (lib/happywan-muapi.ts), the default (chosen 2026-12-12 after a paid test);
+ * HappyWan reference-to-video. Four providers sell the same model. The podcast page offers Metaso
+ * (lib/happywan-metaso.ts, the default there since 2027-01-01) and the one the server is set to:
+ *  - MuAPI (lib/happywan-muapi.ts), unless HAPPYWAN_PROVIDER says otherwise;
  *  - fal.ai (plain REST queue, below), with HAPPYWAN_PROVIDER=fal;
  *  - Kie.ai (lib/happywan-kie.ts), with HAPPYWAN_PROVIDER=kie.
  * Server only: every submit costs real money. Callers own the spending rules.
@@ -9,18 +10,21 @@
  */
 import { HappyWanSubmitError, type HappyWanInput, type HappyWanPoll, type HappyWanTask } from "./happywan-types";
 import { isKieTask, pollKie, submitKie } from "./happywan-kie";
+import { isMetasoTask, pollMetaso, submitMetasoBlock } from "./happywan-metaso";
 import { isMuapiTask, pollMuapi, submitMuapi } from "./happywan-muapi";
 
 export { HappyWanSubmitError, type HappyWanInput, type HappyWanPoll, type HappyWanTask } from "./happywan-types";
 
-export type HappyWanProvider = "fal" | "kie" | "muapi";
-export function happyWanProvider(): HappyWanProvider {
+export type HappyWanProvider = "fal" | "kie" | "muapi" | "metaso";
+/** The provider set on the server, offered next to Metaso. */
+export function happyWanProvider(): Exclude<HappyWanProvider, "metaso"> {
   const chosen = process.env.HAPPYWAN_PROVIDER;
   return chosen === "kie" || chosen === "fal" ? chosen : "muapi";
 }
 
-export function submitHappyWan(input: HappyWanInput): Promise<HappyWanTask> {
-  const provider = happyWanProvider();
+/** `key` names this attempt: Metaso gives the same task back for the same key. */
+export function submitHappyWan(input: HappyWanInput, provider: HappyWanProvider = happyWanProvider(), key: string = crypto.randomUUID()): Promise<HappyWanTask> {
+  if (provider === "metaso") return submitMetasoBlock(input, key);
   if (provider === "kie") return submitKie(input);
   if (provider === "muapi") return submitMuapi(input);
   return submitFal(input);
@@ -28,6 +32,7 @@ export function submitHappyWan(input: HappyWanInput): Promise<HappyWanTask> {
 
 export function pollHappyWan(task: { statusUrl: string; responseUrl: string }): Promise<HappyWanPoll> {
   if (isKieTask(task.statusUrl)) return pollKie(task.statusUrl);
+  if (isMetasoTask(task.statusUrl)) return pollMetaso(task.statusUrl);
   if (isMuapiTask(task.statusUrl)) return pollMuapi(task.statusUrl);
   return pollFal(task);
 }

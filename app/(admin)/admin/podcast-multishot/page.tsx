@@ -10,13 +10,12 @@ import { Button, Field, FileButton, Fold, Hint, Note, Reason, Segmented, Step, T
 import { send } from "@/components/tool-frame/upload";
 import { estimatedPercent, usd, usualTakeSeconds } from "@/lib/renders";
 import {
-  BLOCK_STATUS, IMAGES, RUN_STATUS, SHOTS, call, dateOf, isWorking, missingInput, nameOf, soundOf, spokenLines, toPay,
-  type Block, type Form, type Line, type Names, type PodcastItem, type Quote, type RunItem, type Snapshot,
+  BLOCK_STATUS, IMAGES, PROVIDERS, RUN_STATUS, SHOTS, call, dateOf, isWorking, missingInput, nameOf, soundOf, spokenLines, toPay,
+  type Block, type Form, type Line, type Names, type PodcastItem, type Provider, type Quote, type RunItem, type Snapshot,
 } from "./shared";
 
 const POLL_MS = 15_000;
-const PROVIDERS: Record<string, string> = { fal: "fal.ai", kie: "Kie.ai", muapi: "MuAPI" };
-const EMPTY: Form = { podcast_id: "", wide_url: "", host_url: "", guest_url: "", host_name: "", guest_name: "", host_look: "", guest_look: "", block_seconds: 30 };
+const EMPTY: Form = { podcast_id: "", wide_url: "", host_url: "", guest_url: "", host_name: "", guest_name: "", host_look: "", guest_look: "", block_seconds: 30, provider: "metaso" };
 type View = "sources" | "review" | "block" | "final";
 /** What is asked before a payment or a closure that a single click must not trigger. */
 type Ask = { text: string; yes: string; body: Record<string, unknown> };
@@ -34,8 +33,8 @@ function Lines({ lines, names, values, onChange }: { lines: Line[]; names: Names
 
 function PodcastMultishot() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [provider, setProvider] = useState("muapi");
-  const [warning, setWarning] = useState<string | null>(null);
+  const [providers, setProviders] = useState<Provider[]>(["metaso", "muapi"]);
+  const [warnings, setWarnings] = useState<Partial<Record<Provider, string | null>>>({});
   const [podcasts, setPodcasts] = useState<PodcastItem[]>([]);
   const [runs, setRuns] = useState<RunItem[]>([]);
   const [form, setForm] = useState<Form>(EMPTY);
@@ -71,10 +70,10 @@ function PodcastMultishot() {
   const show = useCallback((next: View) => { setView(next); setAsk(null); setAt(0); stage.current?.scrollIntoView({ block: "start" }); }, []);
 
   const loadList = useCallback(async () => {
-    const list = await call<{ enabled: boolean; provider?: string; provider_warning?: string | null; podcasts: PodcastItem[]; runs?: RunItem[] }>();
-    setWarning(list.provider_warning ?? null);
+    const list = await call<{ enabled: boolean; providers?: Provider[]; provider_warnings?: Partial<Record<Provider, string | null>>; podcasts: PodcastItem[]; runs?: RunItem[] }>();
+    setWarnings(list.provider_warnings ?? {});
     setEnabled(list.enabled);
-    if (list.provider) setProvider(list.provider);
+    if (list.providers) setProviders(list.providers);
     setPodcasts(list.podcasts);
     setRuns(list.runs ?? []);
   }, []);
@@ -179,12 +178,13 @@ function PodcastMultishot() {
   const payLabel = (b: Block) => (b.text_changed ? `Refaire le bloc ${b.index + 1} avec le nouveau texte` : `Payer le bloc ${b.index + 1}`);
   const titleOf = (podcastId: string) => podcasts.find((p) => p.id === podcastId)?.title || "Podcast";
   const missing = missingInput(form);
+  const warning = warnings[form.provider];
 
   const payArea = quote && !stale && (<>
     <Button kind="main" loading={busy} disabled={!quote.within_cap || !!warning} onClick={() => void start()}>Payer le bloc 1 seulement ({usd(quote.blocks[0].cents)})</Button>
     {!quote.within_cap ? <Reason warn>{usd(quote.total_cents)} en tout, au-dessus du plafond de {usd(quote.max_cents)} : raccourcissez le podcast.</Reason>
       : warning ? <Reason warn>{warning}</Reason>
-      : <Reason>{quote.total_seconds} s en {quote.blocks.length} bloc{quote.blocks.length > 1 ? "s" : ""} : {usd(quote.total_cents)} en tout. Vous ne payez la suite qu&apos;après avoir vu le premier bloc.</Reason>}
+      : <Reason>{quote.total_seconds} s en {quote.blocks.length} bloc{quote.blocks.length > 1 ? "s" : ""} : {usd(quote.total_cents)} en tout chez {PROVIDERS[quote.provider]}{quote.credits !== undefined && ` (${quote.credits.toLocaleString("fr-FR")} crédits)`}. Vous ne payez la suite qu&apos;après avoir vu le premier bloc.</Reason>}
   </>);
 
   const runFoot = snap && (<>
@@ -226,7 +226,7 @@ function PodcastMultishot() {
     <ToolFrame title="Podcast multi-plans" tagline="Deux personnes, plusieurs plans, bloc par bloc." stageRef={stage}
       inputs={snap ? (<>
         <Step title={titleOf(snap.run.podcast_id)} actions={<Button kind="quiet" disabled={busy} onClick={leave}>Changer</Button>}>
-          <Hint>{RUN_STATUS[snap.run.status]} · {usd(snap.run.reserved_cents)} engagés sur {usd(snap.run.max_cents)}</Hint>
+          <Hint>{RUN_STATUS[snap.run.status]} · {PROVIDERS[snap.run.provider]} · {usd(snap.run.reserved_cents)} engagés sur {usd(snap.run.max_cents)}</Hint>
           {snap.run.error && <Note tone="error">{snap.run.error}</Note>}
           {canClose && !ask && (
             <Button kind="quiet" disabled={busy || snap.blocks.some(isWorking)} onClick={() => setAsk({ text: "Fermer ce lancement ? Les blocs déjà faits restent facturés.", yes: "Oui, fermer", body: { action: "cancel" } })}>Fermer ce lancement</Button>)}
@@ -271,10 +271,12 @@ function PodcastMultishot() {
       </>)}
       foot={<>
         {!snap && (
-          <Fold label="Réglages" summary={`blocs de ${form.block_seconds} s, 480p, ${PROVIDERS[provider] ?? provider}`}>
+          <Fold label="Réglages" summary={`blocs de ${form.block_seconds} s, 480p, ${PROVIDERS[form.provider]}`}>
             <Field label="Durée maximale d'un bloc">
               <select className="tf-input" value={form.block_seconds} onChange={(e) => edit({ block_seconds: Number(e.target.value) })}>{[15, 30, 45].map((s) => <option key={s} value={s}>{s} secondes</option>)}</select></Field>
-            <Hint>Images HappyWan en 480p, agrandies en 720p au montage.</Hint>
+            <Field label="Fournisseur">
+              <select className="tf-input" value={form.provider} onChange={(e) => edit({ provider: e.target.value as Provider })}>{providers.map((p) => <option key={p} value={p}>{PROVIDERS[p]}</option>)}</select></Field>
+            <Hint>Le même modèle HappyWan en 480p, agrandi en 720p au montage. Metaso coûte environ un tiers de moins, payé avec ses propres crédits ; vos images et vos voix partent sur ses serveurs en Chine.</Hint>
           </Fold>)}
         {error && <Note tone="error">{error}</Note>}
         {runFoot || payArea || (<>
@@ -324,7 +326,7 @@ function PodcastMultishot() {
           <div className="sj-actionbar">
             {active && ["ready", "failed", "uncertain"].includes(block.status) && !ask && (
               <Button disabled={busy || editing} onClick={() => setAsk({
-                text: block.status === "uncertain" ? `Ce bloc a peut-être déjà été facturé. Avez-vous regardé le tableau de bord de ${PROVIDERS[provider] ?? provider} ? Le refaire coûte ${usd(block.cents)}.`
+                text: block.status === "uncertain" ? `Ce bloc a peut-être déjà été facturé. Avez-vous regardé le tableau de bord de ${PROVIDERS[snap.run.provider]} ? Le refaire coûte ${usd(block.cents)}.`
                   : `Refaire le bloc ${block.index + 1} coûte ${usd(block.cents)}. ${block.status === "ready" ? "La vidéo actuelle sera remplacée." : ""}`,
                 yes: `Payer ${usd(block.cents)} et refaire`,
                 body: { action: "redo", block_index: block.index, confirm_cents: block.cents, ...(block.status === "uncertain" ? { checked_with_provider: true } : {}) },

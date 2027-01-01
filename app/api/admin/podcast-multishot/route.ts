@@ -3,7 +3,8 @@ import { requireAdmin } from "../middleware";
 import { createServiceClient } from "@/lib/supabase/service";
 import { downloadAndUploadToR2 } from "@/lib/r2";
 import { triggerAssemblePodcastMultishot } from "@/lib/modal-client";
-import { HappyWanSubmitError, happyWanProvider, pollHappyWan, submitHappyWan } from "@/lib/happywan-client";
+import { HappyWanSubmitError, happyWanProvider, pollHappyWan, submitHappyWan, type HappyWanProvider } from "@/lib/happywan-client";
+import { metasoBalance, metasoSecondPrice } from "@/lib/happywan-metaso";
 import { looksLikeImage, muapiKeyIsTest } from "@/lib/happywan-muapi";
 import { usd } from "@/lib/renders";
 import { passVideo } from "@/lib/video-sound";
@@ -36,15 +37,17 @@ import {
  *  - `start` sends the FIRST block only; `continue` sends the rest once it is ready;
  *  - a block is claimed in the database before it is sent, so it is sent once;
  *  - an unclear answer keeps the money counted and is never resent automatically;
+ *  - the provider is chosen before the start and kept for the whole run; if Metaso raises its price meanwhile,
+ *    nothing more is sent;
  *  - the text of a block can be changed until it is sent (or before a redo): the
  *    new duration and price are computed and shown before any payment.
  */
-export const maxDuration = 60;
+export const maxDuration = 180; // Metaso fetches the files before it answers, up to 80 s with its retry
 
 const RUNS = "podcast_multishot_runs";
 const BLOCKS = "podcast_multishot_blocks";
 const SUBMIT_BUDGET_MS = 30_000;
-const STUCK_SUBMIT_MS = 2 * 60_000;
+const STUCK_SUBMIT_MS = 4 * 60_000; // longer than maxDuration
 const STUCK_ASSEMBLY_MS = 30 * 60_000;
 const MAX_LINES = 120;
 
@@ -60,6 +63,10 @@ interface StoredLine {
 }
 
 interface RunInputs {
+  /** Absent on runs started before the choice existed: those keep the provider set on the server. */
+  provider?: HappyWanProvider;
+  /** Price of one second in cents, not rounded. The column holds whole cents only. */
+  cents_per_second?: number;
   imageUrls: string[];
   audioUrls: string[];
   /** Absent on runs started before text editing existed: those stay read-only. */
@@ -109,6 +116,8 @@ function positiveInt(raw: string | undefined, fallback: number): number {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : fallback;
 }
 const centsPerSecond = () => positiveInt(process.env.HAPPYWAN_CENTS_PER_SECOND, DEFAULT_CENTS_PER_SECOND);
+const providerOf = (run: RunRow) => run.inputs.provider ?? happyWanProvider();
+const rateOf = (run: RunRow) => run.inputs.cents_per_second ?? run.cents_per_second;
 const maxCents = () => positiveInt(process.env.HAPPYWAN_MAX_CENTS_PER_RUN, DEFAULT_MAX_CENTS_PER_RUN);
 
 function httpsUrl(value: unknown, label: string): string {
@@ -148,11 +157,14 @@ export async function GET(request: NextRequest) {
       .from(RUNS).select("id,podcast_id,status,reserved_cents,final_url,created_at").eq("user_id", auth.user.id)
       .order("created_at", { ascending: false }).limit(30);
     if (runsError) throw runsError;
-    const provider = happyWanProvider();
-    const warning = provider === "muapi" && (await muapiKeyIsTest()) === true
+    const other = happyWanProvider();
+    const otherWarning = other === "muapi" && (await muapiKeyIsTest()) === true
       ? "MUAPI_API_KEY est une clé de TEST MuAPI : elle renvoie une fausse image au lieu d'une vidéo. Mettez la vraie clé dans Vercel et redéployez. Rien ne sera envoyé d'ici là."
       : null;
-    return NextResponse.json({ enabled: true, provider, provider_warning: warning, podcasts: podcasts ?? [], runs: runs ?? [], max_cents: maxCents() });
+    return NextResponse.json({ 
+      enabled: true, providers: ["metaso", other],
+      provider_warnings: { metaso: process.env.METASO_API_KEY ? null : "METASO_API_KEY manque dans Vercel : le prix de Metaso s'affiche, mais rien ne peut être envoyé.", [other]: otherWarning },
+      podcasts: podcasts ?? [], runs: runs ?? [], max_cents: maxCents() });
   } catch (e) { return failure(e); }
 }
 
@@ -191,9 +203,35 @@ function failure(e: unknown) {
   return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
 }
 
+// ── Provider and price ──────────────────────────────────────────────────────
+
+function readProvider(value: unknown): HappyWanProvider {
+  const provider = value ?? "metaso";
+  if (provider !== "metaso" && provider !== happyWanProvider()) throw new HttpError(400, "Fournisseur inconnu.");
+  return provider as HappyWanProvider;
+}
+
+/** Price of one second. `credits`: what Metaso really debits; its cents are only their value. */
+async function secondPrice(provider: HappyWanProvider): Promise<{ cents: number; credits?: number }> {
+  if (provider !== "metaso") return { cents: centsPerSecond() };
+  try { return await metasoSecondPrice(); } catch (e) {
+    console.warn("[podcast-multishot] price", e);
+    throw new HttpError(502, "Le prix de Metaso est indisponible pour le moment. Rien n'a été envoyé.");
+  }
+}
+
+/** A run keeps the price it was started at: a dearer provider stops it instead of costing more than shown. */
+async function mustCostTheSame(run: RunRow) {
+  if (providerOf(run) !== "metaso") return;
+  if ((await secondPrice("metaso")).cents > rateOf(run) + 1e-6) {
+    throw new HttpError(409, "Metaso a augmenté son prix depuis ce lancement. Rien n'a été envoyé : fermez ce lancement et demandez un nouveau prix.");
+  }
+}
+
 // ── Plan ────────────────────────────────────────────────────────────────────
 
 async function buildPlan(service: Service, body: Record<string, unknown>, userId: string) {
+  const provider = readProvider(body.provider);
   const images = [
     httpsUrl(body.wide_url, "Plan large"),
     httpsUrl(body.host_url, "Gros plan de gauche"),
@@ -240,7 +278,10 @@ async function buildPlan(service: Service, body: Record<string, unknown>, userId
   });
 
   const blocks = planBlocks(lines, blockSeconds);
-  const rate = centsPerSecond();
+  const price = await secondPrice(provider);
+  const rate = price.cents;
+  const totalSeconds = planSeconds(blocks);
+  const credits = price.credits === undefined ? undefined : Math.ceil(price.credits * totalSeconds);
   const cast: PromptCast = {
     language: podcast.language as string,
     hostName: shortText(body.host_name, 40) || (host.name as string),
@@ -249,6 +290,10 @@ async function buildPlan(service: Service, body: Record<string, unknown>, userId
     guestLook: shortText(body.guest_look),
   };
   const warnings: string[] = [];
+  if (credits !== undefined) {
+    const left = await metasoBalance(); // only advice: a refusal costs nothing
+    if (left !== null && left < credits) warnings.push(`Il ne reste que ${Math.floor(left)} crédits chez Metaso pour ${credits} nécessaires : rechargez d'abord, sinon un bloc sera refusé.`);
+  }
   if (!cast.hostLook || !cast.guestLook) {
     warnings.push("Décrivez les deux personnes en quelques mots, en anglais (par exemple « man, navy turtleneck ») : sinon le modèle peut donner une réplique à la mauvaise voix.");
   }
@@ -259,6 +304,8 @@ async function buildPlan(service: Service, body: Record<string, unknown>, userId
     podcastId: podcast.id as string,
     aspectRatio: podcast.aspect_ratio as "16:9" | "9:16",
     inputs: {
+      provider,
+      cents_per_second: rate,
       imageUrls: images,
       // Picked on measured durations: an edited line still has its original recording.
       audioUrls: [pickVoiceSample(measuredLines, "host").audioUrl, pickVoiceSample(measuredLines, "guest").audioUrl],
@@ -267,7 +314,8 @@ async function buildPlan(service: Service, body: Record<string, unknown>, userId
     } satisfies RunInputs,
     warnings,
     rate,
-    totalSeconds: planSeconds(blocks),
+    totalSeconds,
+    credits,
     totalCents: blocks.reduce((sum, b) => sum + costCents(b.seconds, rate), 0),
     blocks: blocks.map((b) => ({ ...b, prompt: buildBlockPrompt(b, cast) })),
   };
@@ -279,6 +327,8 @@ function publicPlan(plan: Plan) {
   return {
     total_seconds: plan.totalSeconds,
     total_cents: plan.totalCents,
+    provider: plan.inputs.provider,
+    credits: plan.credits,
     max_cents: maxCents(),
     within_cap: plan.totalCents <= maxCents(),
     warnings: plan.warnings,
@@ -318,7 +368,7 @@ async function start(service: Service, body: Record<string, unknown>, userId: st
   }
   const { data: run, error } = await service.from(RUNS).insert({
     podcast_id: plan.podcastId, user_id: userId, aspect_ratio: plan.aspectRatio, inputs: plan.inputs,
-    cents_per_second: plan.rate, max_cents: cap,
+    cents_per_second: Math.ceil(plan.rate), max_cents: cap,
   }).select("*").single();
   if (error) {
     if ((error as { code?: string }).code === "23505") throw new HttpError(409, "Ce podcast a déjà un lancement ouvert.");
@@ -344,8 +394,9 @@ async function continueRun(service: Service, run: RunRow, confirm: unknown, only
   const planned = [...blocks.filter((b) => b.status === "ready" && textChanged(run, b.block_index)), ...blocks.filter((b) => b.status === "planned")]
     .slice(0, onlyNext ? 1 : undefined);
   if (planned.length === 0) throw new HttpError(409, "Tous les blocs ont déjà été envoyés.");
-  const cents = planned.reduce((sum, b) => sum + costCents(b.seconds, run.cents_per_second), 0);
+  const cents = planned.reduce((sum, b) => sum + costCents(b.seconds, rateOf(run)), 0);
   if (confirm !== cents) throw new HttpError(409, `Le prix est de ${usd(cents)}. Confirmez ce montant pour continuer.`);
+  await mustCostTheSame(run);
   const deadline = Date.now() + SUBMIT_BUDGET_MS;
   for (const block of planned) {
     if (Date.now() > deadline) return; // the remaining blocks stay "planned": press again
@@ -362,8 +413,9 @@ async function redo(service: Service, run: RunRow, body: Record<string, unknown>
   if (block.status === "uncertain" && body.checked_with_provider !== true) {
     throw new HttpError(409, "Ce bloc a peut-être déjà été facturé : regardez d'abord le tableau de bord du fournisseur.");
   }
-  const cents = costCents(block.seconds, run.cents_per_second);
+  const cents = costCents(block.seconds, rateOf(run));
   if (body.confirm_cents !== cents) throw new HttpError(409, `Le prix est de ${usd(cents)}. Confirmez ce montant pour le refaire.`);
+  await mustCostTheSame(run);
   await sendBlock(service, run, block);
 }
 
@@ -381,7 +433,7 @@ async function sendBlock(service: Service, run: RunRow, block: BlockRow): Promis
     const { error } = await service.from(BLOCKS).update(patch).eq("id", block.id).eq("attempt", attempt);
     if (error) throw error;
   };
-  const cents = costCents(block.seconds, run.cents_per_second);
+  const cents = costCents(block.seconds, rateOf(run));
   if (!(await moveReserved(service, run.id, cents))) {
     await mark({ status: block.status, error_message: block.error_message });
     throw new HttpError(409, `Plafond atteint : ${usd(run.max_cents)} pour ce lancement.`);
@@ -390,7 +442,7 @@ async function sendBlock(service: Service, run: RunRow, block: BlockRow): Promis
     const task = await submitHappyWan({
       prompt: block.prompt, imageUrls: run.inputs.imageUrls, audioUrls: run.inputs.audioUrls,
       seconds: block.seconds, aspectRatio: run.aspect_ratio,
-    });
+    }, providerOf(run), `${block.id}-${attempt}`);
     await mark({ status: "processing", request_id: task.requestId, status_url: task.statusUrl, response_url: task.responseUrl });
     await clearTextChanged(service, run.id, block.block_index);
     return "sent";
@@ -493,6 +545,11 @@ async function poll(service: Service, run: RunRow) {
         downloads += 1;
         const key = `podcast/multishot/${run.id}/${block.block_index}-${block.attempt}.mp4`;
         await mark({ status: "ready", video_url: await downloadAndUploadToR2(result.videoUrl, key), error_message: null });
+        const cents = costCents(block.seconds, rateOf(run));
+        if (result.billedCents !== undefined && result.billedCents > cents) {
+          await service.from(BLOCKS).update({ error_message: `Confirmé à ${usd(cents)}, facturé ${usd(result.billedCents)} par le fournisseur.` })
+            .eq("id", block.id).eq("attempt", block.attempt).eq("status", "ready");
+        }
       }
     } catch (e) {
       console.warn("[podcast-multishot] poll", block.id, e); // stays "processing", retried at the next poll
@@ -549,13 +606,13 @@ async function snapshot(service: Service, run: RunRow) {
   return {
     run: {
       id: run.id, podcast_id: run.podcast_id, status: run.status, reserved_cents: run.reserved_cents,
-      max_cents: run.max_cents, final_url: run.final_url, error: run.error_message,
+      provider: providerOf(run), max_cents: run.max_cents, final_url: run.final_url, error: run.error_message,
     },
     blocks: blocks.map((b) => {
       const stored = run.inputs.plan?.find((p) => p.index === b.block_index)?.lines;
       const lines = stored && layoutBlock(b.block_index, stored.map((l) => ({ ...l, audioUrl: "" }))).lines;
       return {
-        index: b.block_index, seconds: b.seconds, cents: costCents(b.seconds, run.cents_per_second),
+        index: b.block_index, seconds: b.seconds, cents: costCents(b.seconds, rateOf(run)),
         status: b.status, video_url: b.status === "ready" ? b.video_url : null, error: b.error_message,
         updated_at: b.updated_at,
         lines: lines?.map((l) => ({ role: l.role, shot: l.shot, text: l.text, from: l.start, to: l.end })) ?? null,

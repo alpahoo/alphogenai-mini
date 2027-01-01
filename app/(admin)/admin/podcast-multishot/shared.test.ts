@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { heardMoments } from "@/components/tool-frame/heard";
 import { missingInput, spokenLines, toPay, type Block, type Form } from "./shared";
 
-const form: Form = { podcast_id: "p", wide_url: "https://a.test/w.png", host_url: "https://a.test/h.png", guest_url: "https://a.test/g.png", host_name: "", guest_name: "", host_look: "", guest_look: "", block_seconds: 30 };
+const form: Form = { podcast_id: "p", wide_url: "https://a.test/w.png", host_url: "https://a.test/h.png", guest_url: "https://a.test/g.png", host_name: "", guest_name: "", host_look: "", guest_look: "", block_seconds: 30, provider: "metaso" };
 const block = (index: number, patch: Partial<Block> = {}): Block => ({
   index, seconds: 10, cents: 50, status: "planned", updated_at: "", video_url: null, error: null,
   lines: [{ role: "host", shot: "wide", text: "Bonjour", from: 0, to: 4 }, { role: "guest", shot: "guest", text: "Salut", from: 4, to: 10 }], ...patch,
