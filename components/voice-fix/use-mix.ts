@@ -30,7 +30,7 @@ export function useSound(url: string | null): { buffer: AudioBuffer | null; fail
 export function useMix(video: RefObject<HTMLVideoElement | null>) {
   const ctx = useRef<AudioContext | null>(null);
   const nodes = useRef<AudioBufferSourceNode[]>([]);
-  const clock = useRef<{ from: number; to: number; started: number } | null>(null);
+  const clock = useRef<{ from: number; to: number; started: number; /** Passages still to play after this one. */ next: { from: number; to: number }[]; base: AudioBuffer } | null>(null);
   const turn = useRef(0);
   const [playing, setPlaying] = useState(false);
   const [at, setAt] = useState(0);
@@ -46,8 +46,10 @@ export function useMix(video: RefObject<HTMLVideoElement | null>) {
 
   const seek = useCallback((seconds: number) => { stop(); if (video.current) video.current.currentTime = seconds; setAt(seconds); }, [stop, video]);
 
-  const play = useCallback(async (base: AudioBuffer, voice: Voice | null, from: number, to: number) => {
+  const play = useCallback(async (base: AudioBuffer, voice: Voice | null, from: number, to: number, parts?: { from: number; to: number }[]) => {
     stop();
+    const [first, ...next] = parts ?? [{ from, to }];
+    ({ from, to } = first);
     const mine = ++turn.current;
     const c = (ctx.current ??= new AudioContext());
     await c.resume();
@@ -82,10 +84,12 @@ export function useMix(video: RefObject<HTMLVideoElement | null>) {
       }
     }
     original.start(now, from, to - from);
-    clock.current = { from, to, started: now };
+    clock.current = { from, to, started: now, next, base };
     setPlaying(true);
   }, [stop, video]);
 
+  const again = useRef(play);
+  useEffect(() => { again.current = play; }, [play]);
   // The sound leads; the picture follows it.
   useEffect(() => {
     if (!playing) return;
@@ -94,7 +98,7 @@ export function useMix(video: RefObject<HTMLVideoElement | null>) {
       const k = clock.current, c = ctx.current, v = video.current;
       if (!k || !c) return;
       const t = k.from + Math.max(0, c.currentTime - k.started);
-      if (t >= k.to) { setAt(k.to); stop(); return; }
+      if (t >= k.to) { setAt(k.to); stop(); if (k.next.length > 0) void again.current(k.base, null, 0, 0, k.next); return; }
       if (v && !v.seeking && Math.abs(v.currentTime - t) > 0.12) v.currentTime = t;
       setAt(t);
       frame = requestAnimationFrame(tick);

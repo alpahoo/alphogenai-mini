@@ -2,7 +2,7 @@
 
     python moteur.py demande.json [--prises dossier]     (--prises : cale des prises deja faites, sans les refaire)
 
-demande.json : {"video", "sortie", "debut", "fin", "texte", "modele": {"debut", "fin", "texte"}, "prises": 3, "graine": 1, "version": "complete"}
+demande.json : {"video", "sortie", "debut", "fin", "texte", "modele": {"debut", "fin", "texte", "morceaux"}, "langue": "fr", "prises": 3, "graine": 1, "version": "complete"}
 Resultat : prise_N.wav (la voix seule), prise_N.mp4 (apercu complet), resultat.json. La video d'origine n'est jamais modifiee.
 """
 import difflib, json, os, re, subprocess, sys, threading, time, unicodedata
@@ -12,6 +12,7 @@ import numpy as np
 SR = 48000
 X = int(.010 * SR)
 ICI = Path(os.environ.get("QWEN_TTS_DIR", Path.home() / "qwen-tts"))
+LANGUES = {"fr": "French", "en": "English", "es": "Spanish", "de": "German", "it": "Italian", "pt": "Portuguese"}
 VERSIONS = {"complete": ("model17", 13.0), "petite": ("model", 7.0)}  # dossier, memoire libre exigee (Go)
 
 
@@ -24,15 +25,31 @@ def ffmpeg(*args):
     subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", *map(str, args)], check=True)
 
 
+def morceaux(m):
+    """Le modele de voix : un passage, ou plusieurs repliques courtes de la meme personne mises bout a bout."""
+    return [tuple(x) for x in m.get("morceaux") or [(m["debut"], m["fin"])]]
+
+
+def extrait(orig, m):
+    """Le son du modele. Entre deux repliques, une courte pause : les mots ne se collent pas."""
+    f = int(.01 * SR); bouts = []
+    for t, z in morceaux(m):
+        y = orig[int(t * SR):int(z * SR)].copy()
+        if len(y) < 2 * f: continue
+        y[:f] *= np.linspace(0, 1, f); y[-f:] *= np.linspace(1, 0, f); bouts += [y, np.zeros(int(.15 * SR))]
+    return np.concatenate(bouts[:-1])
+
+
 def lire_demande(d):
     if not str(d.get("texte", "")).strip(): raise Refus("Le texte à redire est vide.")
     if len(d["texte"]) > 400: raise Refus("Texte trop long : 400 caractères au plus par réplique.")
     if not 0 <= d["debut"] < d["fin"]: raise Refus("Le début de la réplique doit être avant sa fin.")
     if d["fin"] - d["debut"] > 20: raise Refus("Réplique trop longue : 20 secondes au plus.")
     m = d["modele"]
-    if not 3 <= m["fin"] - m["debut"] <= 15: raise Refus("Le modèle de voix doit durer de 3 à 15 secondes.")
+    if not 3 <= sum(f - t for t, f in morceaux(m)) <= 20 or any(f <= t for t, f in morceaux(m)): raise Refus("Le modèle de voix doit durer de 3 à 15 secondes.")
     if not str(m.get("texte", "")).strip(): raise Refus("Le texte du modèle de voix manque.")
     if not 1 <= d.get("prises", 3) <= 5: raise Refus("De 1 à 5 prises a la fois.")
+    if d.get("langue", "fr") not in LANGUES: raise Refus("Langue inconnue du moteur de voix.")
     if d.get("version", "complete") not in VERSIONS: raise Refus("Version de voix inconnue.")
     return d
 
@@ -59,21 +76,34 @@ def reperes(nouveaux, anciens):
     return [(nouveaux[i + k][1], anciens[j + k][1]) for i, j, n in m.get_matching_blocks() for k in range(n)]
 
 
+def en_lettres(n):
+    """L'ecoute ecrit « 20 » pour « vingt » : les nombres sont compares en lettres (francais seulement)."""
+    u = "zéro un deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize".split()
+    if n < 17: return u[n]
+    if n < 20: return "dix " + u[n - 10]
+    if n < 100:
+        d = min(n // 10, 6) if n < 80 else 8; r = n - 10 * d
+        return ["vingt", "trente", "quarante", "cinquante", "soixante", "", "quatre vingt"][d - 2] + (" et" if r in (1, 11) and d < 8 else "") + (" " + en_lettres(r) if r else "")
+    base, mot = (1000, "mille") if n >= 1000 else (100, "cent"); c, r = divmod(n, base)
+    return (en_lettres(c) + " " if c > 1 else "") + mot + (" " + en_lettres(r) if r else "")
+
+
 def mots_differents(dit, voulu):
+    if _langue == "fr": dit, voulu = (re.sub(r"\d{1,6}", lambda x: f" {en_lettres(int(x[0]))} ", t) for t in (dit, voulu))
     a, b = ([simple(x) for x in re.split(r"[\s'’-]+", t) if simple(x)] for t in (dit, voulu))
     rond = lambda x: x[:-1] if len(x) > 4 and x[-1] in "sx" else x  # un pluriel muet ne s'entend pas
     m = difflib.SequenceMatcher(None, [rond(x) for x in a], [rond(x) for x in b], autojunk=False)
     return [" ".join(b[j1:j2]) or " ".join(a[i1:i2]) for op, i1, i2, j1, j2 in m.get_opcodes() if op != "equal"]
 
 
-_oreille = None
+_oreille = None; _langue = "fr"
 def ecouter(y):
     global _oreille
     import librosa
     from faster_whisper import WhisperModel
     _oreille = _oreille or WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=min(8, os.cpu_count() or 4))
     z = librosa.resample(y, orig_sr=SR, target_sr=16000).astype("float32")
-    seg = list(_oreille.transcribe(z, language="fr", word_timestamps=True, condition_on_previous_text=False)[0])
+    seg = list(_oreille.transcribe(z, language=_langue, word_timestamps=True, condition_on_previous_text=False)[0])
     return regrouper([(w.word, w.start, w.end) for g in seg for w in g.words]), " ".join(g.text.strip() for g in seg)
 
 
@@ -170,11 +200,11 @@ def redire(d, orig, dossier, dire):
     import torch; from qwen_tts import Qwen3TTSModel
     torch.set_num_threads(max(2, (os.cpu_count() or 4) // 2)); dire("chargement de la voix")
     m = Qwen3TTSModel.from_pretrained(str(ICI / nom), device_map="cpu", dtype=torch.float32); mo = d["modele"]
-    p = m.create_voice_clone_prompt(ref_audio=(orig[int(mo["debut"] * SR):int(mo["fin"] * SR)].astype("float32"), SR), ref_text=mo["texte"], x_vector_only_mode=False)
+    p = m.create_voice_clone_prompt(ref_audio=(extrait(orig, mo).astype("float32"), SR), ref_text=mo["texte"], x_vector_only_mode=False)
     maxi = int(12.5 * 2.5 * max(d["fin"] - d["debut"], len(d["texte"]) / 15)) + 25
     for k in range(d.get("prises", 3)):
         dire(f"prise {k + 1}"); torch.manual_seed(d.get("graine", 1) + k)
-        w, sr = m.generate_voice_clone(text=d["texte"], language="French", voice_clone_prompt=p, max_new_tokens=maxi)
+        w, sr = m.generate_voice_clone(text=d["texte"], language=LANGUES[d.get("langue", "fr")], voice_clone_prompt=p, max_new_tokens=maxi)
         yield librosa.resample(np.asarray(w[0], dtype="float32"), orig_sr=sr, target_sr=SR)
 
 
@@ -204,8 +234,9 @@ def enregistrer(video, prise, place, de, a, gain_db, sortie):
 
 
 def lancer(d, deja=None, dire=lambda t: print(t, flush=True)):
+    global _langue
     import soundfile as sf, librosa
-    d = lire_demande(d); S = Path(d["sortie"]); S.mkdir(parents=True, exist_ok=True); t = time.time()
+    d = lire_demande(d); _langue = d.get("langue", "fr"); S = Path(d["sortie"]); S.mkdir(parents=True, exist_ok=True); t = time.time()
     ffmpeg("-i", d["video"], "-vn", "-ac", 2, "-ar", SR, "-c:a", "pcm_f32le", S / "origine.wav")
     st, _ = sf.read(S / "origine.wav"); orig = st.mean(1); a, b = d["debut"], min(d["fin"], len(orig) / SR)
     mots_orig, _ = ecouter(orig[int(a * SR):int(b * SR)]); prises = []

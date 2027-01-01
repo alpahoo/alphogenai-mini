@@ -2,7 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { downloadAndUploadToR2 } from "@/lib/r2";
 import { createServiceClient } from "@/lib/supabase/service";
-import { BLOCKS, BUCKET, FIXES, FixError, RUNS, workerSecret, type FixRow, type Service } from "@/lib/voice-fix-store";
+import { BUCKET, FIXES, FixError, subjectOf, swapVideo, workerSecret, type FixRow, type Service } from "@/lib/voice-fix-store";
 
 /**
  * /api/voice-worker — the administrator's computer comes here to fetch the voice corrections and hand them back.
@@ -123,24 +123,16 @@ async function saveTakes(service: Service, fix: FixRow, value: unknown) {
   await write(service, fix, { status: "ready", takes, progress: 100, claim_id: null, error_message: null });
 }
 
-/** The corrected video takes the place of the block's video, only if that one is still the expected one. */
+/** The corrected video takes the place of the current one, only if that one is still the expected one. */
 async function apply(service: Service, fix: FixRow) {
   if (fix.status !== "saving" || !fix.choice) throw new FixError(400, "Rien à enregistrer.");
-  const [{ data: run, error: runError }, { data: block, error: blockError }] = await Promise.all([
-    service.from(RUNS).select("status").eq("id", fix.run_id).maybeSingle(),
-    service.from(BLOCKS).select("block_index,attempt,status,video_url").eq("id", fix.block_id).maybeSingle(),
-  ]);
-  if (runError ?? blockError) throw runError ?? blockError;
-  const still = block?.status === "ready" && block.attempt === fix.block_attempt && block.video_url === fix.choice.expected && run && !["assembling", "cancelled"].includes(run.status);
-  const giveUp = () => write(service, fix, { status: "ready", claim_id: null, error_message: "Le bloc a changé pendant l'enregistrement : rien n'a été remplacé." });
-  if (!still) return giveUp();
-  const url = await downloadAndUploadToR2(await readLink(service, videoPath(fix, fix.claim_id!)), `podcast/multishot/${fix.run_id}/${block.block_index}-${block.attempt}-voix-${fix.claim_id}.mp4`);
-  // Written first: the block must never show a corrected video whose original is unknown.
-  const { error: urlError } = await service.from(FIXES).update({ result_url: url }).eq("id", fix.id).eq("claim_id", fix.claim_id!);
-  if (urlError) throw urlError;
-  const { data: replaced, error } = await service.from(BLOCKS).update({ video_url: url })
-    .eq("id", fix.block_id).eq("attempt", fix.block_attempt).eq("status", "ready").eq("video_url", fix.choice.expected).select("id").maybeSingle();
+  const subject = await subjectOf(service, fix);
+  const giveUp = () => write(service, fix, { status: "ready", claim_id: null, error_message: "La vidéo a changé pendant l'enregistrement : rien n'a été remplacé." });
+  if (!subject || subject.busy || subject.attempt !== fix.block_attempt || subject.video_url !== fix.choice.expected) return giveUp();
+  const url = await downloadAndUploadToR2(await readLink(service, videoPath(fix, fix.claim_id!)), `${subject.file}-voix-${fix.claim_id}.mp4`);
+  // Written first: the page must never show a corrected video whose original is unknown.
+  const { error } = await service.from(FIXES).update({ result_url: url }).eq("id", fix.id).eq("claim_id", fix.claim_id!);
   if (error) throw error;
-  if (!replaced) return giveUp();
+  if (!await swapVideo(service, subject, fix.choice.expected, url)) return giveUp();
   await write(service, fix, { status: "ready", claim_id: null, progress: 100, error_message: null });
 }
