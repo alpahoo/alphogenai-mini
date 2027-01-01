@@ -51,6 +51,7 @@ function fakeService() {
       insert: (p: Row) => { op = "insert"; payload = p; return b; },
       update: (p: Row) => { op = "update"; payload = p; return b; },
       eq: (k: string, v: unknown) => { filters.push((r) => r[k] === v); return b; },
+      in: (k: string, v: unknown[]) => { filters.push((r) => v.includes(r[k])); return b; },
       neq: (k: string, v: unknown) => { filters.push((r) => r[k] !== v); return b; },
       order: (k: string) => { sort = k; return b; },
       single: one, maybeSingle: one,

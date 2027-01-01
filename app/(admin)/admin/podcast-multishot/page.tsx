@@ -13,6 +13,7 @@ import {
   BLOCK_STATUS, IMAGES, PROVIDERS, RUN_STATUS, SHOTS, call, dateOf, isWorking, missingInput, nameOf, soundOf, spokenLines, toPay,
   type Block, type Form, type Line, type Names, type PodcastItem, type Provider, type Quote, type RunItem, type Snapshot,
 } from "./shared";
+import { VoiceFix } from "./voice-fix";
 
 const POLL_MS = 15_000;
 const EMPTY: Form = { podcast_id: "", wide_url: "", host_url: "", guest_url: "", host_name: "", guest_name: "", host_look: "", guest_look: "", block_seconds: 30, provider: "metaso" };
@@ -51,6 +52,8 @@ function PodcastMultishot() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [at, setAt] = useState(0);
+  // « Corriger la voix »: the line first shown, or null when the tool is closed.
+  const [fixing, setFixing] = useState<number | null>(null);
   // Guards the paid buttons against a double click before React re-renders.
   const lock = useRef(false);
   // A price that comes back after an edit is for something else: it is dropped.
@@ -148,6 +151,9 @@ function PodcastMultishot() {
 
   const leave = () => { setSnap(null); setQuote(null); setDrafts({}); show("sources"); void act(loadList); };
 
+  // The block's video has just been replaced by its corrected version, or put back.
+  const reload = useCallback(() => { if (runId) void call<Snapshot>(undefined, `?run_id=${encodeURIComponent(runId)}`).then(setSnap).catch((e: Error) => setError(e.message)); }, [runId]);
+
   const now = useNow(waiting);
   const block = snap?.blocks.find((b) => b.index === blockIndex) ?? null;
   const shown = view === "final" ? snap?.run.final_url : view === "block" ? block?.video_url : null;
@@ -163,8 +169,17 @@ function PodcastMultishot() {
   const heard = useHeard(shown, snap && !outdated ? soundOf(snap.run.id, view === "final" ? "final" : blockIndex) : null, spoken);
   const moments: Moment[] = heard.state === "ready" ? heardMoments(spoken, heard.lines, heard.seconds) : spoken.map((l) => ({ ...l, text: `« ${l.text} »` }));
 
+  // Times found in the video are kept while the corrected one is being listened to again.
+  const times = useRef<{ key: string; lines: { from: number; to: number }[]; seconds: number } | null>(null);
+  const timesKey = `${runId}:${blockIndex}`;
+  if (view === "block" && heard.state === "ready") times.current = { key: timesKey, lines: heard.lines, seconds: heard.seconds };
+  const known = times.current?.key === timesKey ? times.current : null;
+
   if (enabled === null) return <div className="grid h-full place-items-center p-6 text-sm text-muted-foreground">{error ?? "Chargement…"}</div>;
   if (!enabled) return <div className="grid h-full place-items-center p-6 text-sm text-muted-foreground">Le podcast multi-plans est désactivé (PODCAST_HAPPYWAN_ENABLED).</div>;
+
+  const canFix = !!snap && !!block?.video_url && !!block.lines?.length && !block.text_changed && known?.lines.length === block.lines.length && ["active", "failed", "done"].includes(snap.run.status);
+  if (fixing !== null && canFix) return <VoiceFix key={timesKey} runId={snap.run.id} block={block} names={snap} spans={known!.lines} seconds={known!.seconds} firstLine={fixing} onClose={() => setFixing(null)} onChanged={reload} />;
 
   const active = snap?.run.status === "active";
   const canClose = active || snap?.run.status === "failed";
@@ -194,10 +209,12 @@ function PodcastMultishot() {
     {active && firstReady && pending.length > 1 && (
       <Button disabled={busy || editing} onClick={() => void runAction({ action: "continue", only_next: true, confirm_cents: pending[0].cents })}>{payLabel(pending[0])} seulement ({usd(pending[0].cents)})</Button>)}
     {canClose && allReady && pending.length === 0 && <Button kind="main" loading={busy} onClick={() => void runAction({ action: "assemble" })}>Monter la vidéo finale</Button>}
+    {snap.run.final_outdated && allReady && <Button kind="main" loading={busy} onClick={() => void runAction({ action: "assemble" })}>Refaire la vidéo finale (gratuit)</Button>}
     {snap.run.status === "assembling" && allReady && <Button disabled={busy} onClick={() => void runAction({ action: "assemble" })}>Relancer le montage (après 30 min)</Button>}
     {editing ? <Reason warn>Enregistrez ou annulez le texte en cours avant de payer.</Reason>
       : snap.blocks.some(isWorking) ? <Reason>Un bloc est en cours de création. Vous pouvez quitter cette page.</Reason>
       : snap.run.status === "assembling" ? <Reason>Le montage final est en cours.</Reason>
+      : snap.run.final_outdated ? <Reason>Une voix a été corrigée depuis la vidéo finale.</Reason>
       : active && !firstReady ? <Reason>La suite se paie une fois le premier bloc réussi.</Reason>
       : active && pending.length > 0 ? <Reason>Regardez le premier bloc avant de payer la suite.</Reason> : null}
   </>);
@@ -324,6 +341,7 @@ function PodcastMultishot() {
         <div className="sj-stage__takebar">
           <div className="sj-takeinfo"><span className="sj-takeinfo__name">Bloc {block.index + 1} : {BLOCK_STATUS[block.status].toLowerCase()}</span><span className="sj-takeinfo__facts">{block.seconds} s · 480p · {usd(block.cents)}</span></div>
           <div className="sj-actionbar">
+            {canFix && !ask && <Button disabled={busy || editing} onClick={() => setFixing(Math.max(0, known!.lines.findLastIndex((l) => at + 0.05 >= l.from)))}>Corriger la voix (gratuit)</Button>}
             {active && ["ready", "failed", "uncertain"].includes(block.status) && !ask && (
               <Button disabled={busy || editing} onClick={() => setAsk({
                 text: block.status === "uncertain" ? `Ce bloc a peut-être déjà été facturé. Avez-vous regardé le tableau de bord de ${PROVIDERS[snap.run.provider]} ? Le refaire coûte ${usd(block.cents)}.`

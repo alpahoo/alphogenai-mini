@@ -559,22 +559,31 @@ async function poll(service: Service, run: RunRow) {
 
 async function assemble(service: Service, run: RunRow) {
   const stuck = run.status === "assembling" && age(run.updated_at) > STUCK_ASSEMBLY_MS;
-  if (run.status !== "active" && run.status !== "failed" && !stuck) throw new HttpError(409, "Ce lancement ne peut pas être monté.");
   const blocks = await loadBlocks(service, run.id);
+  const again = finalOutdated(run, blocks);
+  if (run.status !== "active" && run.status !== "failed" && !stuck && !again) throw new HttpError(409, "Ce lancement ne peut pas être monté.");
   if (blocks.length === 0 || blocks.some((b) => b.status !== "ready")) throw new HttpError(409, "Tous les blocs doivent d'abord être prêts.");
+  const { data: saving, error: savingError } = await service.from("voice_fixes").select("id").eq("run_id", run.id).in("status", ["save_waiting", "saving"]);
+  if (savingError) throw savingError;
+  if (saving?.length) throw new HttpError(409, "Une voix corrigée est en cours d'enregistrement : attendez qu'elle soit en place.");
   const { data: claimed, error } = await service.from(RUNS).update({ status: "assembling", error_message: null })
     .eq("id", run.id).eq("status", run.status).eq("updated_at", run.updated_at).select("id").maybeSingle();
+  if ((error as { code?: string } | null)?.code === "23505") throw new HttpError(409, "Ce podcast a un autre lancement ouvert : fermez-le avant de refaire ce montage.");
   if (error) throw error;
   if (!claimed) throw new HttpError(409, "Le montage est déjà en cours.");
   try {
     await triggerAssemblePodcastMultishot(run.id);
   } catch (e) {
-    await service.from(RUNS).update({ status: "active", error_message: "Le montage n'a pas pu démarrer" })
+    await service.from(RUNS).update({ status: again ? "done" : "active", error_message: "Le montage n'a pas pu démarrer" })
       .eq("id", run.id).eq("status", "assembling");
     console.error("[podcast-multishot] assemble", e);
     throw new HttpError(502, "Le montage n'a pas pu démarrer.");
   }
 }
+
+/** A voice corrected after the final video was made: joining the blocks again is free. */
+const finalOutdated = (run: RunRow, blocks: BlockRow[]) =>
+  run.status === "done" && blocks.some((b) => b.status === "ready" && Date.parse(b.updated_at) > Date.parse(run.updated_at));
 
 async function cancel(service: Service, run: RunRow) {
   if (run.status !== "active" && run.status !== "failed") throw new HttpError(409, "Ce lancement est déjà fermé.");
@@ -607,6 +616,7 @@ async function snapshot(service: Service, run: RunRow) {
     run: {
       id: run.id, podcast_id: run.podcast_id, status: run.status, reserved_cents: run.reserved_cents,
       provider: providerOf(run), max_cents: run.max_cents, final_url: run.final_url, error: run.error_message,
+      final_outdated: finalOutdated(run, blocks),
     },
     blocks: blocks.map((b) => {
       const stored = run.inputs.plan?.find((p) => p.index === b.block_index)?.lines;

@@ -17,7 +17,7 @@ export type Block = {
 };
 type RunStatus = "active" | "assembling" | "done" | "failed" | "cancelled";
 export type Snapshot = Names & {
-  run: { id: string; podcast_id: string; status: RunStatus; provider: Provider; reserved_cents: number; max_cents: number; final_url: string | null; error: string | null };
+  run: { id: string; podcast_id: string; status: RunStatus; provider: Provider; reserved_cents: number; max_cents: number; final_url: string | null; error: string | null; /** A voice was corrected after this final video. */ final_outdated?: boolean };
   blocks: Block[];
 };
 export type Form = {
