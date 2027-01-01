@@ -61,13 +61,13 @@ describe("built-in presets", () => {
     expect(out.values.quality).toBe("turbo"); expect(out.skipped).toEqual(["quality"]);
     expect(out.values.aspect).toBe("16:9");
     expect(resolveVariant(h3, out.values, true)).toBe("i2v");
-    expect(presetNotice(h3, cinematic, out)).toMatch(/Not applied with a first frame/);
+    expect(presetNotice(h3, cinematic, out)).toMatch(/Impossible avec une image de départ/);
   });
 
   it("reports what changed and says when the prompt was kept", () => {
     const out = applyBuiltinPreset(h3, { ...defaultValues(h3), prompt: "keep me" }, cinematic, false);
     const msg = presetNotice(h3, cinematic, out);
-    expect(msg).toMatch(/Preset “Cinematic” applied/); expect(msg).toMatch(/Your prompt was kept/);
+    expect(msg).toMatch(/Exemple « Cinéma » appliqué/); expect(msg).toMatch(/Votre description est gardée/);
   });
 
   it("an assistant proposal after a preset changes only what it proposes: the preset's settings and the edits survive", () => {

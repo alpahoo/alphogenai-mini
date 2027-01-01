@@ -38,7 +38,7 @@ describe("choosing clips in order", () => {
     expect(montageRequestBody(["b", "a"], "corrected", "  ")).toEqual({ run_ids: ["b", "a"], audio: "corrected" });
     expect(montageRequestBody(["b", "a"], "original", " Luz test ")).toEqual({ run_ids: ["b", "a"], audio: "original", name: "Luz test" });
   });
-  it("formats sizes", () => { expect(formatBytes(null)).toBe(""); expect(formatBytes(512)).toBe("1 KB"); expect(formatBytes(4_200_000)).toBe("4.2 MB"); });
+  it("formats sizes", () => { expect(formatBytes(null)).toBe(""); expect(formatBytes(512)).toBe("1 Ko"); expect(formatBytes(4_200_000)).toBe("4,2 Mo"); });
 });
 
 describe("montage file names", () => {

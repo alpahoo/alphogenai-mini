@@ -6,6 +6,7 @@ vi.mock("@/app/api/admin/middleware", () => ({ requireAdmin: vi.fn() }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: vi.fn() }));
 
 const calls: string[] = [];
+const signedPaths: string[] = [];
 const rpcCalls: { fn: string; args: unknown }[] = [];
 let overdue: { id: string }[] = [];
 let rpcFails = false;
@@ -15,13 +16,14 @@ let runs: unknown[] = [];
 let assets: unknown[] = [];
 let limitSeen = 0;
 beforeEach(() => {
-  vi.clearAllMocks(); calls.length = 0;
+  vi.clearAllMocks(); calls.length = 0; signedPaths.length = 0;
   runs = [{ id: "r1", status: "done", params_effective: { prompt: "a" } }, { id: "r2", status: "failed", params_effective: {} }];
   assets = [{ id: "a1", run_id: "r1", role: "final", mime: "video/mp4" }, { id: "a2", run_id: "r2", role: "raw", mime: "video/mp4" }];
   vi.mocked(requireAdmin).mockResolvedValue({ user: { id: "owner", email: "admin@example.com" } });
   rpcCalls.length = 0; overdue = []; outbox = []; rpcFails = false; overdueReadFails = false;
   vi.mocked(createServiceClient).mockReturnValue({
     rpc: (fn: string, args: unknown) => { rpcCalls.push({ fn, args }); return Promise.resolve({ error: rpcFails ? { message: "rpc down" } : null }); },
+    storage: { from: () => ({ createSignedUrls: (paths: string[]) => { signedPaths.push(...paths); return Promise.resolve({ data: paths.map(p => ({ signedUrl: `https://signed/${p}` })), error: null }); } }) },
     from: (table: string) => {
       let lte = false;
       const q = {
@@ -55,6 +57,15 @@ describe("Studio history", () => {
     expect(body.items[0].assets).toEqual([{ id: "a1", role: "final", mime: "video/mp4" }]);
     // Outputs of non-completed runs are not listed.
     expect(body.items[1].assets).toEqual([]);
+  });
+  it("signs thumbnails only on request, and only for finished videos", async () => {
+    assets = [{ id: "a1", run_id: "r1", role: "final", mime: "video/mp4", storage_key: "owner/r1.mp4" }, { id: "a2", run_id: "r2", role: "final", mime: "video/mp4", storage_key: "owner/r2.mp4" }];
+    await get(); expect(signedPaths).toEqual([]);
+    const body = await (await get("?previews=1")).json();
+    expect(signedPaths).toEqual(["owner/r1.mp4"]);
+    expect(body.items[0].preview_url).toBe("https://signed/owner/r1.mp4");
+    expect(body.items[1]).not.toHaveProperty("preview_url");
+    expect(JSON.stringify(body)).not.toMatch(/storage_key/);
   });
   it("leaves deleted generations (tombstones) out of the history", async () => {
     await get();

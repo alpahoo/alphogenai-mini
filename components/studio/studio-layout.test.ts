@@ -4,28 +4,18 @@ import { describe, expect, it } from "vitest";
 
 const source = (name: string) => readFileSync(path.join(__dirname, name), "utf8");
 
-describe("Studio narrow viewport layout regression", () => {
-  it("constrains the main grid and its result column rather than widening the document", () => {
+describe("« Image et vidéo » in the shared frame", () => {
+  it("is the same page as the other tools: settings, result, creations", () => {
     const studio = source("studio.tsx");
-    expect(studio).toContain("grid min-h-0 min-w-0 flex-1 overflow-clip");
-    expect(studio).toContain("min-h-0 min-w-0 flex-col overflow-clip lg:flex");
+    expect(studio).toMatch(/<ToolFrame title="Image et vidéo"/);
+    for (const part of ["inputs={", "foot={<CreateFoot", "bar={", "strip={<HistoryRail"]) expect(studio).toContain(part);
   });
 
-  it("clips instead of hiding: no ancestor of the Create column becomes a scroll container", () => {
-    // overflow-hidden makes an element programmatically scrollable: scrollIntoView (new proposal, prompt)
-    // could then scroll the Studio header out of view. overflow-clip cuts without scrolling.
-    const studio = source("studio.tsx");
+  it("has one button that starts a creation, under the settings, with the reasons it is unavailable", () => {
     const panel = source("create-panel.tsx");
-    expect(studio).not.toMatch(/overflow-(x-)?hidden/);
-    expect(panel).toContain("flex h-full min-h-0 min-w-0 flex-col overflow-clip");
-  });
-
-  it("keeps scrolling inside Create panel and preserves sticky generation controls", () => {
-    const panel = source("create-panel.tsx");
-    expect(panel).toContain("flex h-full min-h-0 min-w-0 flex-col overflow-clip");
-    expect(panel).toContain("min-h-0 min-w-0 flex-1 space-y-6 overflow-x-hidden overflow-y-auto");
-    expect(panel).toContain("min-w-0 shrink-0 border-t");
-    expect(panel).toContain('disabled={!s.canGenerate}');
+    expect(panel).toContain("disabled={!s.canGenerate}");
     expect(panel).toContain("<GenerateBlockers blockers={s.blockerList} />");
+    const callers = ["create-panel", "advanced-panel", "result-stage", "image-result", "history-rail", "montage-panel", "assistant-chat", "assistant-proposal", "reference-library", "preset-picker"].filter((f) => /\bs\.generate\(/.test(source(`${f}.tsx`)));
+    expect(callers).toEqual(["create-panel"]);
   });
 });

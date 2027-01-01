@@ -9,21 +9,21 @@ const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "
 describe("Generate blockers UI", () => {
   it("shows a single reason inline", () => {
     const t = text(renderToStaticMarkup(<GenerateBlockers blockers={[{ kind: "owner", message: "GPU authorization is off." }]} />));
-    expect(t).toContain("GPU authorization is off.");
-    expect(t).not.toContain("reasons");
+    expect(t).toContain("Les rendus sont en pause");
+    expect(t).not.toContain("raisons");
   });
 
   it("lists every reason grouped by who can fix it, form problems first", () => {
     const html = renderToStaticMarkup(<GenerateBlockers blockers={[
       { kind: "owner", code: "gate_disabled", message: "GPU authorization is off." },
       { kind: "owner", code: "expired", message: "The GPU authorization expired on 2026-11-09." },
-      { kind: "form", message: "Prompt is required" },
+      { kind: "form", message: "Write a prompt to generate" },
     ]} />);
     const t = text(html);
-    expect(t).toMatch(/^ ?Prompt is required · 3 reasons/);
-    expect(t).toContain("Fix in the form");
-    expect(t).toContain("Needs owner authorization");
-    expect(t.indexOf("Fix in the form")).toBeLessThan(t.indexOf("Needs owner authorization"));
+    expect(t).toMatch(/^ ?Écrivez une description\. \(3 raisons\)/);
+    expect(t).toContain("À corriger ici");
+    expect(t).toContain("À régler dans l");
+    expect(t.indexOf("À corriger ici")).toBeLessThan(t.indexOf("À régler dans l"));
     expect(html).toContain('data-blocker-group="owner"');
   });
 

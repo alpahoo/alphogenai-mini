@@ -8,14 +8,14 @@ import { createTexts } from "@/components/simplijutsu/texts";
 const t = createTexts(false);
 
 /** The result, with the same player as Studio Remplacer, at the video's own shape. `onTime` feeds the timeline's cursor. */
-export function Player({ src, videoRef, onTime }: { src: string; videoRef: RefObject<HTMLVideoElement | null>; onTime?: (seconds: number) => void }) {
+export function Player({ src, videoRef, onTime, onError }: { src: string; videoRef: RefObject<HTMLVideoElement | null>; onTime?: (seconds: number) => void; onError?: () => void }) {
   const playback = usePlayback(videoRef, src);
   const [ratio, setRatio] = useState(16 / 9);
   useEffect(() => { onTime?.(playback.time); }, [onTime, playback.time]);
   return (
     <div className="sj-player-fit">
       <div className="sj-player" style={{ "--sj-ratio": ratio } as React.CSSProperties}>
-        <video key={src} ref={videoRef} className="sj-player__video" src={src} playsInline preload="metadata" aria-label="Résultat" onClick={playback.toggle}
+        <video key={src} ref={videoRef} className="sj-player__video" src={src} playsInline preload="metadata" aria-label="Résultat" onClick={playback.toggle} onError={onError}
           onLoadedMetadata={(e) => { const { videoWidth: w, videoHeight: h } = e.currentTarget; if (w && h) setRatio(w / h); }} />
         <PlayerControls playback={playback} t={t} />
       </div>

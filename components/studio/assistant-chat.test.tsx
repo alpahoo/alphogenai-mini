@@ -17,7 +17,6 @@ const stub = {
 describe("Studio assistant chat (C2b)", () => {
   it("renders inside the Create panel as a collapsed section", () => {
     const html = renderToStaticMarkup(<AssistantChat s={stub} />);
-    expect(html).toContain("Studio assistant");
     expect(html).toContain("Assistant");
     expect(html).toContain('aria-expanded="false"');
     expect(read("create-panel.tsx")).toMatch(/<AssistantChat s=\{s\} \/>/);

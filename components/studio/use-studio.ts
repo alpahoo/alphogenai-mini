@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { findModel, modelForTemplateVersion, STUDIO_MODELS, type StudioModel } from "@/lib/studio/catalog";
 import { defaultValues, resolveVariant, submissionParams, validateValues, valuesFromRun, type ParamValues } from "@/lib/studio/manifest";
+import { frenchManifest } from "@/lib/studio/french";
 import { RunSelection } from "@/lib/studio/run-selection";
 import { referenceAfterRunDelete } from "@/lib/studio/reference-library";
 import { isActive, pollDelay } from "@/lib/studio/status";
@@ -28,7 +29,8 @@ function setQuery(next: Record<string, string | null>) {
 
 export function useStudio() {
   const [model, setModelState] = useState<StudioModel>(STUDIO_MODELS[0]);
-  const manifest = model.manifest;
+  // French labels only: keys, values and bounds are those of the server.
+  const manifest = useMemo(() => model.manifest && frenchManifest(model.manifest), [model]);
   const [values, setValues] = useState<ParamValues>(() => manifest ? defaultValues(manifest) : {});
   const [reference, setReference] = useState<ReferenceImage | null>(null);
   const [readiness, setReadiness] = useState<Readiness>({ ready: false, reason: "Checking GPU authorization…", allowance: null, loaded: false });
@@ -58,7 +60,7 @@ export function useStudio() {
 
   const refreshHistory = useCallback(async () => {
     try {
-      const d = await json<{ items: StudioRun[] }>(await fetch("/api/admin/comfy/history?limit=30", { cache: "no-store" }));
+      const d = await json<{ items: StudioRun[] }>(await fetch("/api/admin/comfy/history?limit=30&previews=1", { cache: "no-store" }));
       setHistory(d.items); setHistoryError("");
       return d.items;
     } catch (e) { setHistory(h => h ?? []); setHistoryError(e instanceof Error ? e.message : "History unavailable"); return null; }
@@ -86,7 +88,7 @@ export function useStudio() {
     selection.select(id);
     // Placeholder for the newly selected run: no media or download of the previous run stays on screen.
     setCurrent(c => c?.id === id ? c : { id, status: "loading", error_code: null, generation_seconds: null, assets: [] });
-    const run = await loadRun(id, () => { setCurrent(null); setError("This private run is unavailable."); });
+    const run = await loadRun(id, () => { setCurrent(null); setError("Cette création est indisponible."); });
     // Opening a run from another model switches the Create panel to that model.
     if (run) {
       const target = modelForTemplateVersion(run.template_version);
@@ -146,11 +148,11 @@ export function useStudio() {
       isActive, delay: pollDelay,
       onUpdate: clearPollError,
       onTerminal: () => { clearPollError(); void refreshHistory(); void refreshReadiness(); },
-      onTransientError: () => { pollError.current = true; setError("Status temporarily unavailable. Retrying…"); },
+      onTransientError: () => { pollError.current = true; setError("Connexion perdue un instant. Nouvel essai en cours…"); },
       onStop: reason => {
         if (reason === "errors" || reason === "max_age") {
           pollError.current = true;
-          setError("Automatic status checks stopped. Reload the page to check this run again.");
+          setError("Le suivi automatique s'est arrêté. Rechargez la page pour revoir cette création.");
         }
       },
     });
@@ -194,10 +196,10 @@ export function useStudio() {
       selection.select(d.run_id);
       setCurrent({ id: d.run_id, status: "queued", dispatched: d.dispatched, error_code: null, generation_seconds: null, created_at: new Date().toISOString(), params_effective: values, assets: [], template_version: `${model.slug}@${manifest.version}` });
       setQuery({ run: d.run_id });
-      if (!d.dispatched) setNotice("Run reserved. Dispatch is pending — use Retry dispatch; no new run is created.");
+      if (!d.dispatched) setNotice("Création réservée, mais pas encore envoyée. Appuyez sur « Renvoyer la demande » : rien n'est réservé une deuxième fois.");
       void refreshHistory(); void refreshReadiness();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Generation unavailable");
+      setError(e instanceof Error ? e.message : "La création est indisponible pour le moment.");
       // The server checks that the attached image still exists: if it does not, detach it so the next try cannot repeat the error.
       if (e instanceof Error && /no longer exists/i.test(e.message)) setReference(null);
       if (e instanceof Error && /refused|Invalid|policy|supported/i.test(e.message)) pendingKey.current = null;
@@ -207,7 +209,7 @@ export function useStudio() {
   const retryDispatch = useCallback(async (id: string) => {
     setError("");
     const res = await fetch(`/api/admin/comfy/runs/${encodeURIComponent(id)}`, { method: "POST" });
-    if (res.ok) { setNotice("Dispatch sent."); void loadRun(id, () => undefined); } else setError("Dispatch still unavailable. The reservation is preserved.");
+    if (res.ok) { setNotice("Demande envoyée."); void loadRun(id, () => undefined); } else setError("L'envoi n'a pas marché. La réservation est gardée : réessayez dans un moment.");
   }, [loadRun]);
 
   /** Attach a private reference. Image-to-video exists only in turbo: switch explicitly and say so. */
@@ -215,15 +217,15 @@ export function useStudio() {
     setReference(prev => { if (prev?.previewUrl.startsWith("blob:")) URL.revokeObjectURL(prev.previewUrl); return { path, previewUrl, name }; });
     if (manifest && !resolveVariant(manifest, values, true)) {
       const quality = manifest.params.find(p => p.key === "quality")?.options?.find(o => resolveVariant(manifest, { ...values, quality: o }, true));
-      if (quality) { setValues(v => ({ ...v, quality })); setNotice(`Quality switched to ${quality}: it is the only validated image-to-video workflow.`); }
+      if (quality) { setValues(v => ({ ...v, quality })); setNotice("Qualité passée en Turbo : c'est la seule possible avec une image de départ."); }
     }
   }, [manifest, values]);
 
   const uploadReference = useCallback(async (file: File) => {
     const ref = manifest?.studio?.reference;
     if (!ref) return;
-    if (!ref.accept.includes(file.type)) { setError("Use a PNG, JPEG or WebP image."); return; }
-    if (file.size > ref.maxBytes) { setError("Image must be 10 MB or less."); return; }
+    if (!ref.accept.includes(file.type)) { setError("Choisissez une image PNG, JPEG ou WebP."); return; }
+    if (file.size > ref.maxBytes) { setError("L'image dépasse 10 Mo."); return; }
     setBusy("uploading"); setError("");
     const previewUrl = URL.createObjectURL(file);
     try {
@@ -255,7 +257,7 @@ export function useStudio() {
       const removed = d.reference_removed;
       if (removed) setReference(prev => { const next = referenceAfterRunDelete(prev, removed); if (prev && !next && prev.previewUrl.startsWith("blob:")) URL.revokeObjectURL(prev.previewUrl); return next; });
       if (selection.current === id) { selection.select(null); setCurrent(null); setQuery({ run: null }); }
-      setNotice("Generation deleted.");
+      setNotice("Création supprimée.");
       await refreshHistory();
       return true;
     } catch (e) { setError(e instanceof Error ? e.message : "Delete failed"); return false; }
@@ -273,7 +275,7 @@ export function useStudio() {
     try {
       const url = await signMedia(assetId, { download: true });
       const a = document.createElement("a"); a.href = url; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove();
-    } catch { setError("Download link unavailable"); }
+    } catch { setError("Le téléchargement est indisponible. Réessayez."); }
   }, [signMedia]);
 
   const reuse = useCallback((run: StudioRun, keepSeed: boolean) => {
@@ -281,7 +283,7 @@ export function useStudio() {
     setValues(valuesFromRun(manifest, run.params_effective, keepSeed));
     // A private reference from another run is not re-attached automatically.
     setReference(null);
-    setNotice(keepSeed ? "Settings and seed loaded. Generate to create a new run." : "Settings loaded with a new random seed.");
+    setNotice(keepSeed ? "Réglages repris, avec la même graine. Rien n'est lancé." : "Réglages repris, avec une nouvelle graine au hasard. Rien n'est lancé.");
   }, [manifest]);
 
   // Comparison is per displayed run: switching runs resets it.
