@@ -8,7 +8,7 @@ import { TOMBSTONE_FILTER } from "@/lib/comfy/tombstone";
 
 const MAX_LIMIT = 50;
 
-/** The calling admin's own ComfyUI runs, newest first. Media URLs are never included. */
+/** The calling admin's own ComfyUI runs, newest first. With `?previews=1`, finished videos carry a 10-minute private link for their thumbnail. */
 export async function GET(req: Request) {
   const auth = await requireAdmin(); if (auth.response) return auth.response;
   const url = new URL(req.url);
@@ -25,18 +25,23 @@ export async function GET(req: Request) {
   const { data: runs, error } = await (engine ? query.eq("runtime", ACCESS_ENGINES[engine].runtime) : query).order("created_at", { ascending: false }).limit(limit);
   if (error) return NextResponse.json({ error: "History unavailable" }, { status: 503, headers: privateHeaders });
   const ids = (runs ?? []).map(r => r.id);
-  let assets: { id: string; run_id: string; role: string; mime: string }[] = [];
+  let assets: { id: string; run_id: string; role: string; mime: string; storage_key?: string }[] = [];
   if (ids.length) {
-    const { data, error: assetError } = await db.from("comfy_assets").select("id,run_id,role,mime")
+    const { data, error: assetError } = await db.from("comfy_assets").select("id,run_id,role,mime,storage_key")
       .in("run_id", ids).eq("owner_id", auth.user.id).is("withdrawn_at", null);
     if (assetError) return NextResponse.json({ error: "History unavailable" }, { status: 503, headers: privateHeaders });
     assets = data ?? [];
   }
+  const shown = url.searchParams.get("previews") === "1" ? assets.filter(a => a.role === "final" && a.mime === "video/mp4" && a.storage_key && runs?.some(r => r.id === a.run_id && r.status === "done")) : [];
+  // A missing thumbnail is not an error: the history stays usable.
+  const signed = shown.length ? (await db.storage.from("comfy-outputs").createSignedUrls(shown.map(a => a.storage_key!), 600)).data ?? [] : [];
+  const previews = new Map(shown.map((a, i) => [a.run_id, signed[i]?.signedUrl ?? null]));
   const delivered = await deliveredRunIds(db, ids);
   const items = (runs ?? []).map(run => ({
     ...publicRun(run, delivered),
     // Same rule as the run route: outputs are listed only for completed runs.
     assets: run.status === "done" ? assets.filter(a => a.run_id === run.id).map(({ id, role, mime }) => ({ id, role, mime })) : [],
+    ...(previews.get(run.id) ? { preview_url: previews.get(run.id) } : {}),
   }));
   return NextResponse.json({ items }, { headers: privateHeaders });
 }

@@ -48,7 +48,7 @@ export function studioBlockers(input: {
 }
 
 export const BLOCKER_GROUPS: { kind: BlockerKind; title: string }[] = [
-  { kind: "form", title: "Fix in the form" },
-  { kind: "wait", title: "Please wait" },
-  { kind: "owner", title: "Needs owner authorization" },
+  { kind: "form", title: "À corriger ici" },
+  { kind: "wait", title: "À attendre" },
+  { kind: "owner", title: "À régler dans l'accès" },
 ];

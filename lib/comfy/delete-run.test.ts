@@ -213,22 +213,26 @@ describe("the form after a deletion", () => {
 });
 
 describe("delete in the Studio history", () => {
-  const rail = readFileSync("components/studio/history-rail.tsx", "utf8");
+  const stage = readFileSync("components/studio/result-stage.tsx", "utf8");
   it("asks for confirmation before deleting and hides the button for active runs", () => {
-    expect(rail).toMatch(/onClick=\{\(\) => setConfirming\(run\.id\)\}/);
-    expect(rail).toMatch(/!isActive\(run\.status\)/);
-    expect(rail.indexOf("removeRun")).toBeGreaterThan(rail.indexOf("Confirm deletion"));
-    expect(rail).toMatch(/cannot be undone/);
+    expect(stage).toMatch(/onClick=\{\(\) => setConfirming\(true\)\}/);
+    expect(stage).toMatch(/const active = isActive\(run\.status\)/);
+    expect(stage).toMatch(/\{!active && <Button[^\n]*setConfirming\(true\)/);
+    expect(stage).toMatch(/\{confirming && !active && \(/);
+    expect(stage.match(/removeRun\(/g)).toHaveLength(1);
+    expect(stage.match(/void remove\(\)/g)).toHaveLength(1);
+    expect(stage.indexOf("void remove()")).toBeGreaterThan(stage.indexOf("Confirmer la suppression"));
+    expect(stage).toMatch(/pour toujours/);
   });
   it("tells the administrator that an unreconciled run loses its content but not its accounting row", () => {
-    expect(rail).toMatch(/awaiting_reconciliation/);
-    expect(rail).toMatch(/budget is unchanged/);
+    expect(stage).toMatch(/awaiting_reconciliation/);
+    expect(stage).toMatch(/la dépense reste comptée/);
   });
   it("does not announce a deletion when the server refused it", () => {
     const hook = readFileSync("components/studio/use-studio.ts", "utf8");
     const block = hook.slice(hook.indexOf("const removeRun"), hook.indexOf("const signMedia"));
     expect(block.indexOf("if (!res.ok) throw")).toBeGreaterThan(-1);
-    expect(block.indexOf("if (!res.ok) throw")).toBeLessThan(block.indexOf('setNotice("Generation deleted.")'));
+    expect(block.indexOf("if (!res.ok) throw")).toBeLessThan(block.indexOf('setNotice("Création supprimée.")'));
   });
 });
 

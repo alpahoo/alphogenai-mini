@@ -24,6 +24,15 @@ export interface RenderItem {
   href: string;
 }
 
+/**
+ * Usual seconds of a creation of « Image et vidéo », from the runs of November and December 2026, machine start included:
+ * 5 s of video in 92 s in Turbo, 113 s in full quality, 136 s at 704p; an image in about 100 s.
+ */
+export function usualStudioSeconds(kind: "video" | "image", p: Record<string, unknown>): number {
+  if (kind === "image") return 100;
+  return 20 + (p.resolution === "704p" ? 116 : p.quality === "full" ? 95 : 75) * (Number(p.seconds ?? 5) / 5);
+}
+
 const short = (text: unknown, max = 120) => {
   const line = typeof text === "string" ? text.replace(/\s+/g, " ").trim() : "";
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
@@ -53,7 +62,7 @@ export interface ComfyRow {
 }
 const MODES: Record<string, string> = { people: "Personne", things: "Objet", restyle: "Style", motion: "Mouvement" };
 
-export function fromComfy(r: ComfyRow): RenderItem {
+export function fromComfy(r: ComfyRow, now = Date.now()): RenderItem {
   const engine = Object.values(ACCESS_ENGINES).find((e) => e.runtime === r.runtime);
   const p = r.params_effective ?? {};
   const state: RenderState = r.status === "queued" || r.status === "running" ? "running"
@@ -61,12 +70,15 @@ export function fromComfy(r: ComfyRow): RenderItem {
   const parts = Math.max(1, r.progress?.parts ?? 1);
   const percent = state === "running" && r.progress
     ? Math.min(100, Math.round(((Math.max(1, r.progress.part ?? 1) - 1) * 100 + (r.progress.percent ?? 0)) / parts)) : null;
+  // « Image et vidéo » does not report its progress: the usual duration stands in, and says so.
+  const studio = engine?.page.startsWith("/admin/studio?") ?? false;
+  const guess = studio && state === "running" ? estimatedPercent(now - Date.parse(r.created_at), usualStudioSeconds(engine === ACCESS_ENGINES["moss-image"] ? "image" : "video", p)) : null;
   const facts = [MODES[String(p.mode)], typeof p.seconds === "number" ? `${p.seconds.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s` : "", typeof p.size === "string" ? p.size : ""].filter(Boolean).join(" · ");
   return {
     id: r.id, source: "comfy", tool: engine?.label ?? r.runtime, title: short(p.prompt) || "Sans description",
     detail: state === "failed" ? failureText(r.error_code) : r.status === "queued" ? "En attente d'une machine" : facts,
-    state, percent, estimated: false, created_at: r.created_at, updated_at: r.finished_at ?? r.created_at,
-    href: r.runtime === ACCESS_ENGINES.simplijutsu.runtime ? `${engine!.page}?historique` : engine?.page ?? "/admin/studio",
+    state, percent: percent ?? guess, estimated: percent === null && guess !== null, created_at: r.created_at, updated_at: r.finished_at ?? r.created_at,
+    href: r.runtime === ACCESS_ENGINES.simplijutsu.runtime ? `${engine!.page}?historique` : !engine ? "/admin/studio" : studio ? `${engine.page}&run=${r.id}` : engine.page,
   };
 }
 

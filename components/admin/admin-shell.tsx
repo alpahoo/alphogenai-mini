@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { Layers, Menu, X } from "lucide-react";
 import { RendersDrawer } from "@/components/renders/renders-drawer";
 import { useRenders } from "@/components/renders/use-renders";
-import { useStudioDark } from "@/lib/studio/theme";
 import { AdminSidebar } from "./admin-sidebar";
 
 /** Tools that fill the screen: the Studio family, and those already in the shared frame. */
@@ -18,7 +17,6 @@ export function AdminShell({ email, children }: { email: string; children: React
   const [menuOpen, setMenuOpen] = useState(false);
   const [rendersOpen, setRendersOpen] = useState(false);
   const renders = useRenders(pathname);
-  const [studioDark] = useStudioDark();
   const fullBleed = fillsScreen(pathname);
   useEffect(() => { setMenuOpen(false); setRendersOpen(false); }, [pathname]);
 
@@ -27,7 +25,7 @@ export function AdminShell({ email, children }: { email: string; children: React
   const sidebar = <AdminSidebar email={email} renders={counts} onRenders={openRenders} />;
 
   return (
-    <div className={fullBleed && studioDark ? "dark flex min-h-screen bg-background text-foreground" : "flex min-h-screen"}>
+    <div className={fullBleed ? "dark flex min-h-screen bg-background text-foreground" : "flex min-h-screen"}>
       <div className="hidden md:block">{sidebar}</div>
       {menuOpen && (
         <div className="fixed inset-0 z-50 md:hidden">

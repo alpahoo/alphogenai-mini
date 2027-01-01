@@ -16,6 +16,8 @@ export interface StudioRun {
   executor_started?: boolean;
   finance_status?: string | null;
   assets?: StudioAsset[];
+  /** Short-lived private link to the finished video, for its thumbnail in the list. */
+  preview_url?: string | null;
 }
 
 export interface Allowance { remaining_runs: number; unlimited_runs?: boolean; committed_usd: number; expires_at: string | null; reserve_usd?: number }

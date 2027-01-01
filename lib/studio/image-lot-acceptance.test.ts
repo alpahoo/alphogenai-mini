@@ -52,9 +52,7 @@ describe("Parallax Image lot: MOSS contract", () => {
     expect(media).toContain("createSignedUrl");
     expect(runs).toContain("requireAdmin");
     expect(runs).toContain("p_user:auth.user.id");
-    expect(studio).toContain('aria-label="Studio sections"');
-    expect(studio).toContain('"create", "Create"');
-    expect(studio).toContain('"result", "Result"');
-    expect(studio).toContain('"history", "History"');
+    expect(studio).toContain("<ToolFrame");
+    expect(studio).toContain("stageRef={stage}");
   });
 });

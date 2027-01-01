@@ -29,4 +29,4 @@ export function montageRequestBody(picked: readonly string[], audio: MontageAudi
   return { run_ids: [...picked], audio, ...(trimmed ? { name: trimmed } : {}) };
 }
 
-export const formatBytes = (n: number | null | undefined) => (n == null ? "" : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1000))} KB`);
+export const formatBytes = (n: number | null | undefined) => (n == null ? "" : n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1).replace(".", ",")} Mo` : `${Math.max(1, Math.round(n / 1000))} Ko`);

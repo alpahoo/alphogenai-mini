@@ -1,199 +1,136 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Copy, Download, Film, Image as ImageIcon, Loader2, Play, RefreshCw, Shuffle, SplitSquareHorizontal } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { errorMessage, formatElapsed, isActive } from "@/lib/studio/status";
-import { financeView, stageView, type StageInput } from "@/lib/studio/stage";
-import { isSwapRun, modelForTemplateVersion } from "@/lib/studio/catalog";
+import { Copy, Download, Play, RefreshCw, Shuffle, Trash2 } from "lucide-react";
+import { Player, ProgressCard, useNow } from "@/components/tool-frame/stage";
+import { Button, Note, Segmented } from "@/components/tool-frame/tool-frame";
+import { estimatedPercent, usualStudioSeconds } from "@/lib/renders";
+import { isSwapRun, modelForTemplateVersion, runTitle } from "@/lib/studio/catalog";
+import { french } from "@/lib/studio/french";
+import { stageView } from "@/lib/studio/stage";
+import { errorMessage, isActive } from "@/lib/studio/status";
 import { ImageCompare, ImageDownloads, PrivateImage } from "./image-result";
 import type { StudioAsset, StudioRun } from "./types";
 import type { StudioState } from "./use-studio";
 
-const ROLE_LABEL: Record<string, string> = { final: "Corrected", raw: "Original" };
-
-export function StatusPill({ status, run }: { status: string; run?: Omit<StageInput, "status"> }) {
-  const v = stageView({ ...run, status });
-  return (
-    <span className={cn("inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
-      v.tone === "progress" && "bg-primary/15 text-primary", v.tone === "neutral" && "bg-sky-500/10 text-sky-400",
-      v.tone === "success" && "bg-emerald-500/10 text-emerald-400", v.tone === "danger" && "bg-red-500/10 text-red-400",
-      v.tone === "muted" && "bg-muted text-muted-foreground")}>
-      {isActive(status) ? <span className="relative flex h-1.5 w-1.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60" /><span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-current" /></span> : <span className="h-1.5 w-1.5 rounded-full bg-current" />}
-      {v.label}
-    </span>
-  );
+export type ResultView = "final" | "raw" | "compare";
+export const shortDate = (iso?: string | null) => iso ? new Date(iso).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+export const isImageRun = (run: StudioRun) => modelForTemplateVersion(run.template_version).kind === "image";
+const QUALITY: Record<string, string> = { turbo: "Turbo", full: "qualité complète" };
+/** What was asked, in short: "5 s · 9:16 · Turbo", or the tool's name for a swap. */
+export function factsOf(run: StudioRun): string {
+  const p = run.params_effective ?? {};
+  const seconds = typeof p.seconds === "number" ? `${p.seconds.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s` : "";
+  return [isSwapRun(run.template_version) ? runTitle(run.template_version).split(" · ")[0] : isImageRun(run) ? "Image" : "", seconds, p.aspect, QUALITY[String(p.quality)], p.resolution].filter(Boolean).join(" · ");
 }
+export const percentOf = (run: StudioRun, now: number) => estimatedPercent(now - Date.parse(run.created_at ?? ""), usualStudioSeconds(isImageRun(run) ? "image" : "video", run.params_effective ?? {}));
 
-function useNow(active: boolean) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { if (!active) return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [active]);
-  return now;
-}
-
-/** Private video with signed-URL refresh when a link expires. */
-function PrivateVideo({ asset, s, videoRef, muted, className }: { asset: StudioAsset; s: StudioState; videoRef?: React.Ref<HTMLVideoElement>; muted?: boolean; className?: string }) {
-  const [url, setUrl] = useState<string | null>(s.media[asset.id]?.url ?? null);
+/** A private link, renewed once when it has expired. */
+function useMediaUrl(s: StudioState, assetId: string) {
+  const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const retried = useRef(false);
   const { signMedia } = s;
   useEffect(() => {
-    let live = true; retried.current = false; setFailed(false);
-    signMedia(asset.id).then(u => { if (live) setUrl(u); }).catch(() => { if (live) setFailed(true); });
+    let live = true; retried.current = false; setFailed(false); setUrl(null);
+    signMedia(assetId).then((u) => { if (live) setUrl(u); }).catch(() => { if (live) setFailed(true); });
     return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sign once per asset; refresh handled on error
-  }, [asset.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- signed once per file; an expired link is renewed on error
+  }, [assetId]);
   const onError = useCallback(async () => {
     if (retried.current) { setFailed(true); return; }
     retried.current = true;
-    try { setUrl(await signMedia(asset.id, { force: true })); } catch { setFailed(true); }
-  }, [asset.id, signMedia]);
-  if (failed) return <div className={cn("grid place-items-center bg-black/40 text-sm text-muted-foreground", className)}>Private link unavailable</div>;
-  if (!url) return <div className={cn("grid place-items-center bg-black/40", className)}><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>;
-  return <video ref={videoRef} key={url} src={url} controls playsInline muted={muted} preload="metadata" onError={onError} className={cn("bg-black object-contain", className)} />;
+    try { setUrl(await signMedia(assetId, { force: true })); } catch { setFailed(true); }
+  }, [assetId, signMedia]);
+  return { url, failed, onError };
 }
 
-export function ResultStage({ s }: { s: StudioState }) {
-  const run = s.current;
-  const now = useNow(!!run && isActive(run.status));
-  const [view, setView] = useState<"final" | "raw" | "compare">("final");
+const Unavailable = () => <div className="tf-empty"><span>Cette vidéo ne peut pas être lue pour le moment. Rechargez la page.</span></div>;
+
+function MainVideo({ s, asset }: { s: StudioState; asset: StudioAsset }) {
+  const media = useMediaUrl(s, asset.id);
+  const video = useRef<HTMLVideoElement>(null);
+  if (media.failed) return <Unavailable />;
+  return media.url ? <Player src={media.url} videoRef={video} onError={() => void media.onError()} /> : <div className="tf-empty"><span>Ouverture…</span></div>;
+}
+
+function SideVideo({ s, asset, label, muted, videoRef }: { s: StudioState; asset: StudioAsset; label: string; muted: boolean; videoRef: React.Ref<HTMLVideoElement> }) {
+  const media = useMediaUrl(s, asset.id);
+  return <figure>{media.failed ? <Unavailable /> : media.url ? <video ref={videoRef} src={media.url} controls playsInline muted={muted} preload="metadata" onError={() => void media.onError()} /> : null}<figcaption className="tf-muted tf-small">{label}{muted ? ", sans le son" : ""}</figcaption></figure>;
+}
+
+function VideoCompare({ s, raw, final }: { s: StudioState; raw: StudioAsset; final: StudioAsset }) {
   const left = useRef<HTMLVideoElement>(null), right = useRef<HTMLVideoElement>(null);
-  useEffect(() => setView("final"), [run?.id]);
+  const playBoth = () => { for (const v of [left.current, right.current]) if (v) { v.currentTime = 0; void v.play().catch(() => undefined); } };
+  return (<>
+    <div className="tf-gallery tf-gallery--pair"><SideVideo s={s} asset={raw} label="Origine" muted videoRef={left} /><SideVideo s={s} asset={final} label="Son recalé" muted={false} videoRef={right} /></div>
+    <div className="tf-row" style={{ justifyContent: "center" }}><Button icon={<Play size={14} aria-hidden="true" />} onClick={playBoth}>Lire les deux</Button></div>
+  </>);
+}
+
+/** Which version of the result is shown, above it. */
+export function ResultBar({ s, view, onView }: { s: StudioState; view: ResultView; onView: (view: ResultView) => void }) {
+  const run = s.current;
+  if (!run || run.status !== "done") return null;
+  if (isImageRun(run)) {
+    const other = s.compareCandidates(run.id)[0];
+    return other ? <Segmented ariaLabel="Affichage" options={[{ id: "one", label: "Image" }, { id: "two", label: "Comparer" }]} value={s.compareWith ? "two" : "one"} onChange={(v) => s.setCompareWith(v === "two" ? other.id : null)} /> : null;
+  }
+  const both = ["final", "raw"].every((role) => run.assets?.some((a) => a.role === role));
+  return both ? <Segmented ariaLabel="Affichage" options={[{ id: "final", label: "Son recalé" }, { id: "raw", label: "Origine" }, { id: "compare", label: "Comparer" }]} value={view} onChange={onView} /> : null;
+}
+
+export function ResultStage({ s, view, onReuse }: { s: StudioState; view: ResultView; onReuse: () => void }) {
+  const run = s.current;
+  const now = useNow(!!run && isActive(run.status), 2_000);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  useEffect(() => setConfirming(false), [run?.id]);
 
   if (!run) {
-    return (
-      <div className="flex h-full flex-col items-center justify-center px-6 text-center">
-        <div className="relative mb-6">
-          <div className="absolute inset-0 -z-10 rounded-full bg-primary/20 blur-3xl" />
-          <div className="grid h-16 w-16 place-items-center rounded-3xl border border-border/60 bg-card/60">{s.model.kind === "image" ? <ImageIcon className="h-7 w-7 text-primary" /> : <Film className="h-7 w-7 text-primary" />}</div>
-        </div>
-        <h2 className="text-xl font-semibold tracking-tight">Your canvas is empty</h2>
-        <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">Write a prompt, pick a format and generate. Every result stays private and appears in your history.</p>
-        <div className="mt-6 flex flex-wrap justify-center gap-2 text-xs text-muted-foreground">
-          {[...s.model.capabilities.slice(0, 3), "Private by default"].map(t => <span key={t} className="rounded-full border border-border/60 px-3 py-1">{t}</span>)}
-        </div>
-      </div>
-    );
+    return s.reference?.previewUrl ? (
+      // eslint-disable-next-line @next/next/no-img-element -- local or short-lived private image
+      <div className="tf-gallery is-single"><figure><img src={s.reference.previewUrl} alt="" /><figcaption className="tf-muted tf-small">La vidéo commencera par cette image</figcaption></figure></div>
+    ) : <div className="tf-empty"><strong>{s.model.kind === "video" ? "Une vidéo à partir d'un texte" : "Une image à partir d'un texte"}</strong><span>Décrivez ce que vous voulez, ou partez d&apos;un exemple. Le résultat s&apos;affichera ici.</span></div>;
   }
 
-  const assets = run.assets ?? [];
-  const byRole = (role: string) => assets.find(a => a.role === role);
-  const final = byRole("final"), raw = byRole("raw");
-  const params = run.params_effective ?? {};
-  const aspect = String(params.aspect ?? "9:16");
-  const ratio = aspect === "16:9" ? "aspect-video" : aspect === "1:1" ? "aspect-square" : "aspect-[9/16]";
-  const view_ = stageView(run);
-  const finance = run.status === "loading" ? null : financeView(run.finance_status);
-  const err = errorMessage(run.error_code);
+  const raw = run.assets?.find((a) => a.role === "raw"), final = run.assets?.find((a) => a.role === "final");
+  const image = isImageRun(run), swap = isSwapRun(run.template_version);
+  const stage = stageView(run);
+  const active = isActive(run.status);
+  const video = view === "raw" ? raw ?? final : final ?? raw;
+  const prompt = String(run.params_effective?.prompt ?? "");
+  const remove = async () => { setDeleting(true); await s.removeRun(run.id); setDeleting(false); setConfirming(false); };
+  const reuse = (keepSeed: boolean) => { s.reuse(run, keepSeed); onReuse(); };
 
-  const runModel = modelForTemplateVersion(run.template_version);
-  const isImage = runModel.kind === "image";
+  return (<>
+    {run.status === "loading" ? <div className="tf-empty"><span>Ouverture…</span></div>
+      : active && swap ? <div className="tf-empty"><strong>En cours</strong><span>Cette vidéo vient de {runTitle(run.template_version).split(" · ")[0]} : son avancement est affiché là-bas.</span></div>
+      : active ? <ProgressCard title={image ? "Création de l'image" : "Création de la vidéo"} percent={percentOf(run, now)} estimated note={`${french(stage.description)} Vous pouvez quitter cette page.`} />
+      : run.status !== "done" ? <div className="tf-empty"><strong>{french(stage.label)}</strong><span>{french(errorMessage(run.error_code) ?? stage.description)}</span></div>
+      : image && raw ? (s.compareWith ? <ImageCompare s={s} run={run} /> : <div className="tf-gallery is-single"><PrivateImage asset={raw} s={s} /></div>)
+      : view === "compare" && raw && final ? <VideoCompare s={s} raw={raw} final={final} />
+      : video ? <MainVideo key={video.id} s={s} asset={video} /> : <div className="tf-empty"><span>Le fichier de cette création n&apos;existe plus.</span></div>}
 
-  const playBoth = () => {
-    for (const v of [left.current, right.current]) if (v) { v.currentTime = 0; void v.play().catch(() => undefined); }
-  };
-
-  return (
-    <div className="flex h-full flex-col">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5">
-        <div className="flex min-w-0 items-center gap-3">
-          <StatusPill status={run.status} run={run} />
-          <span className="text-xs text-muted-foreground">
-            {isActive(run.status) && run.created_at ? `${formatElapsed(run.created_at, now)} elapsed` : run.generation_seconds ? `${Math.round(run.generation_seconds)} s generation` : null}
-          </span>
+    {run.status !== "loading" && (
+      <div className="sj-stage__takebar">
+        <div className="sj-takeinfo"><span className="sj-takeinfo__name">{french(stage.label)}</span><span className="sj-takeinfo__facts">{[shortDate(run.created_at), factsOf(run), run.generation_seconds ? `calcul ${Math.round(run.generation_seconds)} s` : ""].filter(Boolean).join(" · ")}</span></div>
+        <div className="sj-actionbar">
+          {run.status === "queued" && !run.dispatched && <Button icon={<RefreshCw size={14} aria-hidden="true" />} onClick={() => void s.retryDispatch(run.id)}>Renvoyer la demande</Button>}
+          {run.status === "done" && image && raw && <ImageDownloads s={s} run={run} asset={raw} />}
+          {run.status === "done" && !image && final && <Button icon={<Download size={14} aria-hidden="true" />} onClick={() => void s.download(final.id)}>Télécharger</Button>}
+          {run.status === "done" && !image && raw && <Button kind="quiet" onClick={() => void s.download(raw.id)}>Télécharger l&apos;origine</Button>}
+          {!swap && <Button kind="quiet" icon={<Copy size={14} aria-hidden="true" />} onClick={() => reuse(true)}>Reprendre ces réglages</Button>}
+          {!swap && <Button kind="quiet" icon={<Shuffle size={14} aria-hidden="true" />} onClick={() => reuse(false)}>Préparer une variante</Button>}
+          {!active && <Button kind="quiet" icon={<Trash2 size={14} aria-hidden="true" />} onClick={() => setConfirming(true)}>Supprimer</Button>}
         </div>
-        {run.status === "done" && isImage && <ImageTabs s={s} run={run} />}
-        {run.status === "done" && !isImage && (
-          <div className="flex items-center gap-1 rounded-xl border border-border/60 bg-muted/40 p-1" role="tablist" aria-label="Result version">
-            {(["final", "raw", "compare"] as const).filter(v => v !== "compare" || (final && raw)).map(v => (
-              <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}
-                className={cn("inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition", view === v ? "bg-background text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground")}>
-                {v === "compare" && <SplitSquareHorizontal className="h-3.5 w-3.5" />}{v === "compare" ? "Compare" : ROLE_LABEL[v]}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="flex min-h-0 flex-1 items-center justify-center p-5">
-        {run.status === "done" && assets.length > 0 && isImage ? (
-          s.compareWith && raw ? <ImageCompare s={s} run={run} />
-            : raw ? <PrivateImage asset={raw} s={s} sizes={runModel.manifest?.resolutions} aspect={aspect} className="max-h-full max-w-full rounded-2xl shadow-2xl shadow-black/40" /> : null
-        ) : run.status === "done" && assets.length > 0 ? (
-          view === "compare" && final && raw ? (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-3">
-              <div className="grid h-full max-h-[70vh] w-full grid-cols-2 gap-3">
-                {[raw, final].map((a, i) => (
-                  <figure key={a.id} className="flex min-h-0 flex-col gap-2">
-                    <PrivateVideo asset={a} s={s} videoRef={i === 0 ? left : right} muted={i === 0} className="min-h-0 w-full flex-1 rounded-2xl" />
-                    <figcaption className="text-center text-xs text-muted-foreground">{ROLE_LABEL[a.role]}{i === 0 ? " · muted" : ""}</figcaption>
-                  </figure>
-                ))}
-              </div>
-              <button type="button" onClick={playBoth} className="inline-flex items-center gap-1.5 rounded-xl border border-border/60 px-3 py-1.5 text-xs text-muted-foreground hover:bg-muted/50 hover:text-foreground"><Play className="h-3.5 w-3.5" />Play both from start</button>
-            </div>
-          ) : (
-            (() => { const a = view === "raw" ? raw : final ?? raw; return a ? <PrivateVideo asset={a} s={s} className={cn("max-h-full w-auto max-w-full rounded-2xl shadow-2xl shadow-black/40", ratio, "h-full")} /> : null; })()
-          )
-        ) : run.status === "loading" ? (
-          <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-label="Loading run" />
-        ) : isActive(run.status) ? (
-          <div className={cn("relative flex max-h-full w-auto items-center justify-center overflow-hidden rounded-2xl border border-border/50 bg-card/40", !isImage && ratio, "h-[min(70vh,640px)]")}
-            style={isImage ? { aspectRatio: (runModel.manifest?.resolutions?.[aspect] ?? [1, 1]).join("/") } : undefined}>
-            <div className="studio-shimmer absolute inset-0" aria-hidden />
-            <div className="relative space-y-2 px-6 text-center">
-              <Loader2 className="mx-auto h-6 w-6 animate-spin text-primary" />
-              <p className="text-sm font-medium">{view_.label}</p>
-              <p className="text-xs text-muted-foreground">{view_.description}</p>
-            </div>
-          </div>
-        ) : (
-          <div className="max-w-sm rounded-2xl border border-red-500/20 bg-red-500/[0.05] p-6 text-center">
-            <AlertTriangle className="mx-auto mb-3 h-6 w-6 text-red-400" />
-            <p className="font-medium">{view_.label}</p>
-            <p className="mt-1 text-sm text-muted-foreground">{err ?? view_.description}</p>
-            <p className="mt-3 text-xs text-muted-foreground/80">The reservation stays committed until invoice reconciliation. A new run needs a fresh authorization.</p>
-          </div>
-        )}
-      </div>
-
-      {finance && <p className="px-5 pb-2 text-xs text-muted-foreground" title={finance.description}>{finance.label}: {finance.description}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/50 px-5 py-3">
-        <p className="line-clamp-2 min-w-0 flex-1 text-sm text-muted-foreground" title={String(params.prompt ?? "")}>{String(params.prompt ?? "")}</p>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {run.status === "queued" && <ActionButton icon={RefreshCw} label="Retry dispatch" onClick={() => void s.retryDispatch(run.id)} />}
-          {run.status === "done" && isImage && raw && <ImageDownloads s={s} run={run} asset={raw} />}
-          {run.status === "done" && !isImage && final && <ActionButton icon={Download} label="Corrected" onClick={() => void s.download(final.id)} />}
-          {run.status === "done" && !isImage && raw && <ActionButton icon={Download} label="Original" onClick={() => void s.download(raw.id)} />}
-          {run.status !== "loading" && !isSwapRun(run.template_version) && <>
-            <ActionButton icon={Copy} label="Reuse settings" onClick={() => s.reuse(run as StudioRun, true)} />
-            <ActionButton icon={Shuffle} label="New seed" onClick={() => s.reuse(run as StudioRun, false)} />
-          </>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function ImageTabs({ s, run }: { s: StudioState; run: StudioRun }) {
-  const others = s.compareCandidates(run.id);
-  const tab = (active: boolean) => cn("inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs transition", active ? "bg-background text-foreground shadow-sm ring-1 ring-border" : "text-muted-foreground hover:text-foreground");
-  return (
-    <div className="flex items-center gap-1 rounded-xl border border-border/60 bg-muted/40 p-1" role="tablist" aria-label="Result view">
-      <button type="button" role="tab" aria-selected={!s.compareWith} onClick={() => s.setCompareWith(null)} className={tab(!s.compareWith)}>Image</button>
-      <button type="button" role="tab" aria-selected={!!s.compareWith} disabled={others.length === 0}
-        title={others.length ? undefined : "Generate another image to compare"}
-        onClick={() => s.setCompareWith(s.compareWith ?? others[0].id)} className={cn(tab(!!s.compareWith), "disabled:opacity-40")}>
-        <SplitSquareHorizontal className="h-3.5 w-3.5" />Compare
-      </button>
-    </div>
-  );
-}
-
-export function ActionButton({ icon: Icon, label, onClick }: { icon: React.ComponentType<{ className?: string }>; label: string; onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} className="inline-flex items-center gap-1.5 rounded-xl border border-border/60 px-2.5 py-1.5 text-xs text-muted-foreground transition hover:bg-muted/50 hover:text-foreground">
-      <Icon className="h-3.5 w-3.5" />{label}
-    </button>
-  );
+      </div>)}
+    {confirming && !active && (
+      <div className="tf-note tf-note--warn" role="alertdialog" aria-label="Confirmer la suppression">
+        <p>Supprimer cette création et ses fichiers pour toujours ?{run.finance_status === "awaiting_reconciliation" ? " Sa facture n'est pas encore vérifiée : la dépense reste comptée." : ""}</p>
+        <div className="tf-row" style={{ marginTop: 10 }}><Button loading={deleting} onClick={() => void remove()}>Oui, supprimer</Button><Button kind="quiet" disabled={deleting} onClick={() => setConfirming(false)}>Non</Button></div>
+      </div>)}
+    {run.status !== "loading" && !active && run.status !== "done" && <Note>Rien n&apos;est relancé tout seul. Une machine a pu être payée : regardez « Dépenses et accès ».</Note>}
+    {prompt && <details className="tf-small"><summary className="tf-muted" style={{ cursor: "pointer" }}>Description utilisée</summary><p style={{ margin: "6px 0 0", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{prompt}</p></details>}
+  </>);
 }

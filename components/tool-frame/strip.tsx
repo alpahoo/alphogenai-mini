@@ -1,29 +1,34 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Play } from "lucide-react";
 
-export type TakeTile = { id: string; label: string; meta: string; videoUrl?: string | null; state?: { text: string; tone?: "warn" | "error" }; percent?: number };
+export type TakeTile = { id: string; label: string; meta: string; videoUrl?: string | null; imageUrl?: string | null; state?: { text: string; tone?: "warn" | "error" }; percent?: number; /** Its place in a choice of several takes. */ order?: number; disabled?: boolean };
 
 /** The takes, newest first. Each render adds one; nothing is ever overwritten. */
-export function Takes({ title = "Prises", empty = "Chaque rendu ajoute une prise ici. Rien n'est écrasé.", takes, selectedId, onSelect }: {
-  title?: string; empty?: string; takes: TakeTile[]; selectedId: string | null; onSelect: (id: string) => void;
+export function Takes({ title = "Prises", empty = "Chaque rendu ajoute une prise ici. Rien n'est écrasé.", actions, takes, selectedId, onSelect }: {
+  title?: string; empty?: string; actions?: ReactNode; takes: TakeTile[]; selectedId: string | null; onSelect: (id: string) => void;
 }) {
   return (
     <div className="sj-takes">
-      <div className="sj-takes__head"><span className="sj-takes__lead"><span className="sj-takes__title">{title}</span><span className="sj-takes__count">{takes.length}</span></span></div>
+      <div className="sj-takes__head"><span className="sj-takes__lead"><span className="sj-takes__title">{title}</span><span className="sj-takes__count">{takes.length}</span></span>{actions ? <span className="tf-row tf-row--wrap">{actions}</span> : null}</div>
       {takes.length === 0 ? <p className="sj-caption">{empty}</p> : (
         <div className="sj-takes__row" role="list">
           {takes.map((take) => (
             <div role="listitem" key={take.id} className="sj-takes__item">
-              <button type="button" className={`sj-take${take.id === selectedId ? " is-selected" : ""}`} aria-pressed={take.id === selectedId} onClick={() => onSelect(take.id)}>
+              <button type="button" className={`sj-take${take.id === selectedId ? " is-selected" : ""}`} aria-pressed={take.order !== undefined ? take.order > 0 : take.id === selectedId} disabled={take.disabled} onClick={() => onSelect(take.id)}>
                 <span className="sj-take__thumb">
                   {take.videoUrl ? <>
                     <video className="sj-take__img" src={take.videoUrl} preload="metadata" muted playsInline tabIndex={-1} aria-hidden="true" />
                     <span className="sj-take__play" aria-hidden="true"><Play size={14} fill="currentColor" /></span>
-                  </> : take.percent !== undefined ? (
+                  </> : take.imageUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- private image of the signed-in administrator
+                    <img className="sj-take__img" src={take.imageUrl} alt="" loading="lazy" decoding="async" />
+                  ) : take.percent !== undefined ? (
                     <span className="sj-take__running"><span className="sj-spinner sj-spinner--22" aria-hidden="true" /><span>{take.state?.text}</span>
                       <span className="sj-take__bar"><span style={{ width: `${Math.round(take.percent)}%` }} /></span></span>
                   ) : <span className={`tf-take__state${take.state?.tone ? ` is-${take.state.tone}` : ""}`}>{take.state?.text}</span>}
+                  {take.order ? <span className="tf-take__order">{take.order}</span> : null}
                 </span>
                 <span className="sj-take__label">{take.label}</span><span className="sj-take__where">{take.meta}</span>
               </button>
@@ -33,7 +38,10 @@ export function Takes({ title = "Prises", empty = "Chaque rendu ajoute une prise
   );
 }
 
-export type Moment = { from: number; to: number; title: string; text: string; tone: "on" | "off" | "silent" | "unclear" };
+export type Moment = { from: number; to: number; title: string; text: string; tone: "on" | "off" | "third" | "silent" | "unclear" };
+
+/** One colour per person, in the order of the script. */
+export const personTone = (index: number) => (["on", "off", "third"] as const)[Math.max(0, index) % 3];
 
 const clock = (s: number) => s.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
 

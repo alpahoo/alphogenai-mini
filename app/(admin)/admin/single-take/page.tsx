@@ -5,11 +5,11 @@ import { useSearchParams } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { ProgressCard, Player, useNow } from "@/components/tool-frame/stage";
 import { heardMoments, timesHint, useHeard, type Spoken } from "@/components/tool-frame/heard";
-import { ScriptTimeline, Takes, type Moment, type TakeTile } from "@/components/tool-frame/strip";
+import { personTone, ScriptTimeline, Takes, type Moment, type TakeTile } from "@/components/tool-frame/strip";
 import { Button, Note, Reason, Segmented, ToolFrame } from "@/components/tool-frame/tool-frame";
 import { estimatedPercent, usd, usualTakeSeconds } from "@/lib/renders";
 import { MAX_SCRIPT, TAKE_PROVIDERS, type TakeInputs, type TakeProvider } from "@/lib/single-take";
-import { characters, directorNotes, fold, offCamera, scriptMoments } from "@/lib/single-take-director";
+import { characters, directorNotes, fold, scriptMoments } from "@/lib/single-take-director";
 import { DirectorNotes, DirectorPanel, TakeReview } from "./director";
 import { SCRIPT_EXAMPLE, TakeOptions, TakeSettings, type Edit } from "./settings";
 import { call, isOpen, missingInput, quoteIsMaximum, withVideoLengths, type Quote, type Take } from "./shared";
@@ -29,18 +29,18 @@ const dateOf = (t: Take) => new Date(t.created_at).toLocaleString("fr-FR", { day
 const percentOf = (t: Take, now: number) => estimatedPercent(now - Date.parse(t.created_at), usualTakeSeconds(t.seconds, t.resolution));
 
 function momentsOf(inputs: TakeInputs): { planned: Moment[]; spoken: Spoken[] } {
-  const off = offCamera(inputs);
   const moments = scriptMoments(inputs.script, characters(inputs));
-  const isOff = (speaker: string) => off !== null && fold(speaker) === fold(off);
+  const people = [...new Set(moments.flatMap((m) => m.lines.flatMap((l) => (l.speaker ? [fold(l.speaker)] : []))))];
+  const toneOf = (speaker: string) => personTone(people.indexOf(fold(speaker)));
   const spoken: Spoken[] = moments.flatMap((m) => m.lines.map((l) => ({
-    text: l.text, from: m.from, to: m.to, title: l.speaker ?? "?", tone: !l.speaker || l.unclear ? "unclear" : isOff(l.speaker) ? "off" : "on",
+    text: l.text, from: m.from, to: m.to, title: l.speaker ?? "?", tone: !l.speaker || l.unclear ? "unclear" : toneOf(l.speaker),
   })));
   const planned: Moment[] = moments.map((m) => {
     const speakers = [...new Set(m.lines.map((l) => l.speaker ?? "?"))];
     const unclear = m.lines.some((l) => !l.speaker || l.unclear);
     return {
       from: m.from, to: m.to, title: speakers.join(", ") || "Silence", text: m.lines.map((l) => `« ${l.text} »`).join(" "),
-      tone: m.lines.length === 0 ? "silent" : unclear ? "unclear" : speakers.every(isOff) ? "off" : "on",
+      tone: m.lines.length === 0 ? "silent" : unclear ? "unclear" : toneOf(speakers[0]),
     };
   });
   return { planned, spoken };

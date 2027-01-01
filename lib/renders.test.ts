@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimatedPercent, fromComfy, fromJob, fromPodcast, fromTake, groupRenders, usualTakeSeconds, type ComfyRow, type PodcastRow, type RenderItem, type TakeRow } from "./renders";
+import { estimatedPercent, fromComfy, fromJob, fromPodcast, fromTake, groupRenders, usualStudioSeconds, usualTakeSeconds, type ComfyRow, type PodcastRow, type RenderItem, type TakeRow } from "./renders";
 
 const T0 = "2026-12-31T10:00:00Z";
 const comfy = (patch: Partial<ComfyRow> = {}): ComfyRow => ({
@@ -21,6 +21,12 @@ describe("progress", () => {
   it("says it does not know rather than inventing", () => {
     expect(fromComfy(comfy({ progress: null })).percent).toBeNull();
     expect(fromJob({ id: "j", status: "in_progress", prompt: "x", engine_used: "wan_i2v", error_message: null, created_at: T0, updated_at: T0 })).toMatchObject({ state: "running", percent: null });
+  });
+  it("estimates « Image et vidéo » from its usual duration, and opens the creation itself", () => {
+    const h3 = comfy({ runtime: "h3-video@1", progress: null, params_effective: { prompt: "x", seconds: 5, quality: "turbo" } });
+    expect(fromComfy(h3, Date.parse(T0) + 47_500)).toMatchObject({ percent: 45, estimated: true, href: "/admin/studio?model=minimax-h3&run=c" });
+    expect(usualStudioSeconds("video", { seconds: 10, quality: "turbo" })).toBe(170);
+    expect(usualStudioSeconds("image", {})).toBe(100);
   });
   it("marks a take's progress as estimated, and never finishes it by itself", () => {
     const usual = usualTakeSeconds(45, "720p");
