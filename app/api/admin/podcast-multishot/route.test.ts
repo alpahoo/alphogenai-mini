@@ -88,7 +88,7 @@ const post = async (body: Row) => {
   const res = await POST({ json: async () => body, url: "http://localhost/x" } as never);
   return { status: res.status, body: await res.json() };
 };
-const form = { podcast_id: "p1", wide_url: "https://i.test/w.png", host_url: "https://i.test/h.png", guest_url: "https://i.test/g.png", block_seconds: 30 };
+const form = { podcast_id: "p1", wide_url: "https://i.test/w.png", host_url: "https://i.test/h.png", guest_url: "https://i.test/g.png", block_seconds: 30, provider: "fal" };
 const seed = (lines: number) => {
   db.podcasts = [{ id: "p1", user_id: ADMIN.id, language: "fr", aspect_ratio: "16:9", status: "draft" }];
   db.podcast_speakers = [{ id: "s-h", podcast_id: "p1", role: "host", name: "Paul" }, { id: "s-g", podcast_id: "p1", role: "guest", name: "Julie" }];
@@ -105,7 +105,7 @@ const startRun = async () => {
 };
 
 beforeEach(() => {
-  db = {}; seq = 0; submits = [];
+  db = {}; seq = 0; submits = []; form.provider = "fal";
   submitReply = accepted; pollReply = finished;
   seed(10); // 10 x 5.57 s: two blocks of 28 s
   vi.stubEnv("PODCAST_HAPPYWAN_ENABLED", "true");
@@ -270,7 +270,7 @@ describe("following up", () => {
   });
   it("flags a send that was interrupted", async () => {
     const { runId } = await startRun();
-    Object.assign(blocks()[0], { status: "submitting", updated_at: new Date(Date.now() - 180_000).toISOString() });
+    Object.assign(blocks()[0], { status: "submitting", updated_at: new Date(Date.now() - 300_000).toISOString() });
     await post({ action: "poll", run_id: runId });
     expect(blocks()[0].status).toBe("uncertain");
   });
@@ -308,7 +308,7 @@ describe("with Kie.ai as the provider", () => {
   });
   beforeEach(() => {
     kieState = "generating"; kieSubmitCode = 200;
-    vi.stubEnv("HAPPYWAN_PROVIDER", "kie");
+    vi.stubEnv("HAPPYWAN_PROVIDER", "kie"); form.provider = "kie";
     vi.stubEnv("KIE_API_KEY", "kie-key");
     vi.stubEnv("FAL_KEY", "");
     vi.stubGlobal("fetch", kieFetch);
@@ -336,11 +336,11 @@ describe("with Kie.ai as the provider", () => {
   });
   it("tells the page which provider is used", async () => {
     const res = await GET({ url: "http://localhost/x" } as never);
-    expect((await res.json()).provider).toBe("kie");
+    expect((await res.json()).providers).toEqual(["metaso", "kie"]);
   });
 });
 
-describe("with MuAPI, the default provider", () => {
+describe("with MuAPI, the other provider", () => {
   let muStatus: string;
   let muOutput: string;
   let muTestKey: boolean;
@@ -359,7 +359,7 @@ describe("with MuAPI, the default provider", () => {
   beforeEach(() => {
     muStatus = "processing"; muOutput = "https://cdn.muapi.ai/v.mp4"; muTestKey = false;
     resetMuapiKeyCache();
-    vi.stubEnv("HAPPYWAN_PROVIDER", "");
+    vi.stubEnv("HAPPYWAN_PROVIDER", ""); form.provider = "muapi";
     vi.stubEnv("MUAPI_API_KEY", "mu-key");
     vi.stubEnv("FAL_KEY", "");
     vi.stubGlobal("fetch", muFetch);
@@ -372,11 +372,11 @@ describe("with MuAPI, the default provider", () => {
     muStatus = "completed";
     await post({ action: "poll", run_id: runId });
     expect(downloadAndUploadToR2).toHaveBeenCalledWith("https://cdn.muapi.ai/v.mp4", `podcast/multishot/${runId}/0-1.mp4`);
-    expect((await (await GET({ url: "http://localhost/x" } as never)).json())).toMatchObject({ provider: "muapi", provider_warning: null });
+    expect((await (await GET({ url: "http://localhost/x" } as never)).json())).toMatchObject({ providers: ["metaso", "muapi"], provider_warnings: { muapi: null } });
   });
   it("warns on the page and sends nothing with a MuAPI test key", async () => {
     muTestKey = true;
-    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).provider_warning).toContain("clé de TEST");
+    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).provider_warnings.muapi).toContain("clé de TEST");
     await startRun();
     expect(submits).toHaveLength(0);
     expect(blocks()[0].status).toBe("failed");
@@ -388,6 +388,98 @@ describe("with MuAPI, the default provider", () => {
     await post({ action: "poll", run_id: runId });
     expect(blocks()[0]).toMatchObject({ status: "failed", video_url: null });
     expect(downloadAndUploadToR2).not.toHaveBeenCalled();
+  });
+});
+
+describe("with Metaso, the default provider", () => {
+  let perSecond: number;
+  let credits: number;
+  let keys: string[];
+  let refuse: boolean;
+  const meta = "https://metaso.cn/api/minimax/v2";
+  const metaFetch = vi.fn(async (input: string, init?: RequestInit) => {
+    if (input.startsWith("https://cdn.test/")) return new Response(audio);
+    if (input === `${meta}/credits/estimate`) {
+      return perSecond ? json({ errCode: 0, data: { totalCreditCost: JSON.parse(String(init!.body)).outputVideoSeconds * perSecond } }) : json({}, 500);
+    }
+    if (input === `${meta}/credits/balance`) return json({ balance: 500 });
+    if (input === `${meta}/video_generation`) {
+      if (refuse) return json({ message: "no credits" }, 402);
+      keys.push((init!.headers as Record<string, string>)["Idempotency-Key"]);
+      submits.push(JSON.parse(String(init!.body)));
+      return json({ task_id: `t${submits.length}` });
+    }
+    if (input.endsWith("/usage")) return json({ total_credits: credits });
+    if (input.startsWith(`${meta}/query/video_generation/t`)) return json({ task: { status: "succeeded", content: { url: "https://files.metaso.test/v.mp4" } } });
+    throw new Error(`Unexpected call: ${input}`);
+  });
+  beforeEach(() => {
+    perSecond = 26.23; credits = 28 * 30.6; keys = []; refuse = false;
+    vi.stubEnv("HAPPYWAN_PROVIDER", "");
+    vi.stubEnv("METASO_API_KEY", "meta-key");
+    form.provider = undefined as never; // nothing said: Metaso
+    vi.stubGlobal("fetch", metaFetch);
+  });
+
+  it("quotes what Metaso really bills, above its own estimate, and says when credits are short", async () => {
+    const { body } = await post({ action: "quote", ...form });
+    expect(body).toMatchObject({ provider: "metaso", total_seconds: 56, total_cents: 176, credits: 1714 });
+    expect(body.warnings[0]).toContain("Il ne reste que 500 crédits");
+    expect(submits).toHaveLength(0);
+  });
+  it("sends the same block with both reference names and a key of its own, then reads the result", async () => {
+    const { runId, started } = await startRun();
+    expect(started.body.run.provider).toBe("metaso");
+    expect(submits[0]).toMatchObject({ model: "happywan", resolution: "480p", duration: 28, ratio: "16:9" });
+    const content = submits[0].content as { type: string; text?: string; role?: string }[];
+    expect(content.map((c) => c.role ?? c.type)).toEqual(["text", "reference_image", "reference_image", "reference_image", "reference_audio", "reference_audio"]);
+    for (const name of ["Image1 (图1) is the wide shot", "Image3 (图3)", "Audio2 (音频2)"]) expect(content[0].text).toContain(name);
+    expect(content[0].text!.match(/图1/g)).toHaveLength(1);
+    expect(run()).toMatchObject({ reserved_cents: 88, cents_per_second: 4 });
+    await post({ action: "poll", run_id: runId });
+    expect(blocks()[0]).toMatchObject({ status: "ready", error_message: null });
+    await post({ action: "redo", run_id: runId, block_index: 0, confirm_cents: 88 });
+    expect(keys).toEqual([`${blocks()[0].id}-1`, `${blocks()[0].id}-2`]);
+  });
+  it("says when the bill is above the confirmed price", async () => {
+    credits = 1000;
+    const { runId } = await startRun();
+    await post({ action: "poll", run_id: runId });
+    expect(blocks()[0].status).toBe("ready");
+    expect(blocks()[0].error_message).toContain("facturé 1,03");
+  });
+  it("sends nothing more once Metaso costs more, or when its price cannot be read", async () => {
+    const { runId } = await startRun();
+    await post({ action: "poll", run_id: runId });
+    perSecond = 30;
+    expect((await post({ action: "continue", run_id: runId, confirm_cents: 88 })).status).toBe(409);
+    expect((await post({ action: "redo", run_id: runId, block_index: 0, confirm_cents: 88 })).status).toBe(409);
+    perSecond = 0;
+    expect((await post({ action: "continue", run_id: runId, confirm_cents: 88 })).status).toBe(502);
+    expect((await post({ action: "quote", ...form })).status).toBe(502);
+    expect(submits).toHaveLength(1);
+    expect(run().reserved_cents).toBe(88);
+  });
+  it("gives the money back when Metaso refuses", async () => {
+    refuse = true;
+    await startRun();
+    expect(blocks()[0].status).toBe("failed");
+    expect(run().reserved_cents).toBe(0);
+  });
+  it("keeps an older run with the provider set on the server", async () => {
+    const { runId } = await startRun();
+    await post({ action: "poll", run_id: runId });
+    const inputs = run().inputs as Row;
+    delete inputs.provider; delete inputs.cents_per_second;
+    run().cents_per_second = 5;
+    const { body } = await post({ action: "poll", run_id: runId });
+    expect(body.run.provider).toBe("muapi");
+    expect(body.blocks[0].cents).toBe(140);
+  });
+  it("refuses an unknown provider, and says when the key is missing", async () => {
+    expect((await post({ action: "quote", ...form, provider: "kie" })).status).toBe(400);
+    vi.stubEnv("METASO_API_KEY", "");
+    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).provider_warnings.metaso).toContain("METASO_API_KEY manque");
   });
 });
 

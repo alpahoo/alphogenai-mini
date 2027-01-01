@@ -1,11 +1,14 @@
 import type { Spoken } from "@/components/tool-frame/heard";
 
+export type Provider = "metaso" | "muapi" | "fal" | "kie";
+export const PROVIDERS: Record<Provider, string> = { metaso: "Metaso", muapi: "MuAPI", fal: "fal.ai", kie: "Kie.ai" };
+
 export type PodcastItem = { id: string; title: string | null; language: string; aspect_ratio: string; created_at?: string };
 export type RunItem = { id: string; podcast_id: string; status: RunStatus; reserved_cents?: number; final_url?: string | null; created_at?: string };
 export type Line = { id?: string; role: string; shot: string; text: string; from: number; to: number };
 export type Names = { host_name?: string | null; guest_name?: string | null };
 export type Quote = Names & {
-  total_seconds: number; total_cents: number; max_cents: number; within_cap: boolean; warnings?: string[];
+  provider: Provider; credits?: number; total_seconds: number; total_cents: number; max_cents: number; within_cap: boolean; warnings?: string[];
   blocks: { index: number; seconds: number; cents: number; prompt: string; lines: Line[] }[];
 };
 export type Block = {
@@ -14,11 +17,11 @@ export type Block = {
 };
 type RunStatus = "active" | "assembling" | "done" | "failed" | "cancelled";
 export type Snapshot = Names & {
-  run: { id: string; podcast_id: string; status: RunStatus; reserved_cents: number; max_cents: number; final_url: string | null; error: string | null };
+  run: { id: string; podcast_id: string; status: RunStatus; provider: Provider; reserved_cents: number; max_cents: number; final_url: string | null; error: string | null };
   blocks: Block[];
 };
 export type Form = {
-  podcast_id: string; wide_url: string; host_url: string; guest_url: string; host_name: string; guest_name: string; host_look: string; guest_look: string; block_seconds: number;
+  podcast_id: string; wide_url: string; host_url: string; guest_url: string; host_name: string; guest_name: string; host_look: string; guest_look: string; block_seconds: number; provider: Provider;
 };
 
 export const RUN_STATUS: Record<RunStatus, string> = { active: "Ouvert", assembling: "Montage en cours", done: "Terminé", failed: "Montage raté", cancelled: "Fermé" };

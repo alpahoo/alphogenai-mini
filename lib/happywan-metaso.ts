@@ -9,7 +9,7 @@
  *  - poll: GET /api/minimax/v2/query/video_generation/{id}, kept 7 days; the bill is at {id}/usage;
  *  - billed in prepaid credits: the dollars shown here are only their value.
  */
-import { HappyWanSubmitError, isPublicHttps, toCents, type HappyWanPoll, type HappyWanTask, type SingleTakeInput } from "./happywan-types";
+import { HappyWanSubmitError, compactReferenceNames, isPublicHttps, toCents, type HappyWanInput, type HappyWanPoll, type HappyWanTask, type SingleTakeInput } from "./happywan-types";
 
 const ORIGIN = "https://metaso.cn";
 const SUBMIT_PATH = "/api/minimax/v2/video_generation";
@@ -17,6 +17,12 @@ const TASK_PATH = /^\/api\/minimax\/v2\/query\/video_generation\/[\w-]{1,128}$/;
 /** First pack bought on 2026-12-15: 1574 credits for 10.80 yuan. 6.70 yuan for a dollar on 2026-12-18. */
 const USD_PER_CREDIT = 10.8 / 1574 / 6.7;
 export const METASO_MAX_VIDEO_SECONDS = 45;
+
+/**
+ * What Metaso really debits, compared with its own estimate: exactly 7/6 on the 7 finished takes of
+ * 2026-12-20 and 21 (720p, 15 and 45 s; not explained by its public documentation).
+ */
+const BILLED_PER_ESTIMATED = 7 / 6;
 
 export const metasoCreditsToCents = (credits: number) => toCents(credits * USD_PER_CREDIT);
 
@@ -72,6 +78,31 @@ export async function quoteMetasoSingleTake(input: SingleTakeInput): Promise<{ c
   }
   return { credits, cents: metasoCreditsToCents(credits) };
 }
+
+/**
+ * Podcast blocks (480p, images and voices, no video): the price of one second as Metaso bills it, not as it
+ * estimates it. Its price follows the seconds exactly. Free call. Throws when the price cannot be read.
+ */
+export async function metasoSecondPrice(): Promise<{ credits: number; cents: number }> {
+  const seconds = METASO_MAX_VIDEO_SECONDS;
+  const quote = await quoteMetasoSingleTake({ mode: "references", prompt: "", resolution: "480p", seconds, imageUrls: ["", "", ""], videoUrls: [], videoSeconds: 0, audioUrls: [], aspectRatio: "16:9" });
+  const credits = quote.credits * BILLED_PER_ESTIMATED / seconds;
+  return { credits, cents: credits * USD_PER_CREDIT * 100 };
+}
+
+/** Metaso's documentation names references in Chinese: give both names where each one is introduced. */
+export function metasoReferenceNames(prompt: string): string {
+  const seen = new Set<string>();
+  return compactReferenceNames(prompt).replace(/\b(Image|Audio)(\d+)\b/g, (name, kind: "Image" | "Audio", n: string) => {
+    if (seen.has(name)) return name;
+    seen.add(name);
+    return `${name} (${kind === "Image" ? "图" : "音频"}${n})`;
+  });
+}
+
+/** One podcast block. `blockKey` names this attempt: the same key never pays twice. */
+export const submitMetasoBlock = (input: HappyWanInput, blockKey: string): Promise<HappyWanTask> =>
+  submitMetasoSingleTake({ ...input, mode: "references", prompt: metasoReferenceNames(input.prompt), resolution: "480p", videoUrls: [], videoSeconds: 0 }, blockKey);
 
 /** Credits left, or null when it could not be read. Free call. */
 export async function metasoBalance(): Promise<number | null> {
