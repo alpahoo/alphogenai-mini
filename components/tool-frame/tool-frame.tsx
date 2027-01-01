@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ComponentType, type ReactNode, type Ref } from "react";
-import { ChevronDown, Info, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, Info, SlidersHorizontal, Upload } from "lucide-react";
 import TheirButton from "@/vendor/simplijutsu/src/editor/components/Button.jsx";
 import TheirSegmented from "@/vendor/simplijutsu/src/editor/components/Segmented.jsx";
 import "@/vendor/simplijutsu/src/editor/tokens.css";
@@ -58,6 +58,15 @@ export const Hint = ({ children }: { children: ReactNode }) => <p className="sj-
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="tf-field"><span className="tf-field__label">{label}</span>{children}</label>;
+}
+
+export function FileButton({ label, text = "Choisir", accept, disabled, onFile }: { label: string; text?: string; accept: string; disabled: boolean; onFile: (file: File) => void }) {
+  return (
+    <label className="sj-btn sj-btn--secondary tf-file" style={{ flex: "none" }}><Upload size={14} aria-hidden="true" /> {text}
+      <input type="file" accept={accept} aria-label={label} disabled={disabled}
+        onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) onFile(file); }} />
+    </label>
+  );
 }
 
 /** Why the button is not available, or what the price covers: always in words, under the button. */

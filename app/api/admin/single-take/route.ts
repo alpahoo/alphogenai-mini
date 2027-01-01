@@ -7,6 +7,7 @@ import { muapiBalance, muapiKeyIsTest, pollMuapi, quoteMuapiSingleTake, submitMu
 import { isMetasoTask, metasoBalance, pollMetaso, quoteMetasoSingleTake, submitMetasoSingleTake } from "@/lib/happywan-metaso";
 import { DirectorError, askDirector, directorEnabled, parseDirectorRequest } from "@/lib/single-take-director-llm";
 import { usd } from "@/lib/renders";
+import { passVideo } from "@/lib/video-sound";
 import { TakeInputError, buildTakePrompt, parseTakeInputs, sentVideoSeconds, takeUrls, takeWarnings, type TakeInputs, type TakeProvider } from "@/lib/single-take";
 
 /**
@@ -68,6 +69,13 @@ export async function GET(request: NextRequest) {
   if (auth.response) return auth.response;
   if (!enabled()) return NextResponse.json({ enabled: false, takes: [] });
   try {
+    const sound = new URL(request.url).searchParams.get("sound");
+    if (sound) {
+      const { data, error } = await createServiceClient().from(TABLE).select("video_url").eq("id", sound).eq("user_id", auth.user.id).maybeSingle();
+      if (error) throw error;
+      if (!data?.video_url) throw new HttpError(404, "Cette prise n'a pas de vidéo.");
+      return await passVideo(data.video_url);
+    }
     const { data, error } = await createServiceClient().from(TABLE).select("*")
       .eq("user_id", auth.user.id).order("created_at", { ascending: false }).limit(20);
     if (error) throw error;

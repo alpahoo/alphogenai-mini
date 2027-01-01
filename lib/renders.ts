@@ -100,7 +100,7 @@ export function fromPodcast(r: PodcastRow): RenderItem {
     detail: state === "failed" ? short(r.error_message, 200) || "Le montage a échoué." : r.status === "assembling" ? "Montage final"
       : `${ready} bloc${ready > 1 ? "s" : ""} prêt${ready > 1 ? "s" : ""} sur ${blocks.length} · ${usd(r.reserved_cents)}`,
     state, percent: working && r.status === "active" && blocks.length ? Math.round((ready / blocks.length) * 100) : null, estimated: false,
-    created_at: r.created_at, updated_at: r.updated_at, href: "/admin/podcast-multishot",
+    created_at: r.created_at, updated_at: r.updated_at, href: `/admin/podcast-multishot?lancement=${r.id}`,
   };
 }
 

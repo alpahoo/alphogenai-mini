@@ -53,3 +53,5 @@ describe("groupRenders", () => {
   });
   it("moves a render once it was opened", () => expect(ids(groupRenders(items, { since: "2026-12-31T11:00:00Z", ids: ["new", "doubt"] }).waiting)).toEqual(["doubt"]));
 });
+
+it("opens a podcast on its own run", () => expect(fromPodcast(podcast()).href).toBe("/admin/podcast-multishot?lancement=p"));

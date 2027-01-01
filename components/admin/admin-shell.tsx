@@ -9,7 +9,7 @@ import { useStudioDark } from "@/lib/studio/theme";
 import { AdminSidebar } from "./admin-sidebar";
 
 /** Tools that fill the screen: the Studio family, and those already in the shared frame. */
-const fillsScreen = (path: string) => path.startsWith("/admin/studio") || path === "/admin/single-take";
+const fillsScreen = (path: string) => path.startsWith("/admin/studio") || path === "/admin/single-take" || path === "/admin/podcast-multishot";
 const square = "grid h-9 w-9 place-items-center rounded-lg border border-border/50 bg-background/90 text-muted-foreground";
 
 /** What surrounds every admin page: the menu, and the renders within reach. */

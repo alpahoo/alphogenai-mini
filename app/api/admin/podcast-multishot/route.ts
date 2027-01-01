@@ -5,6 +5,8 @@ import { downloadAndUploadToR2 } from "@/lib/r2";
 import { triggerAssemblePodcastMultishot } from "@/lib/modal-client";
 import { HappyWanSubmitError, happyWanProvider, pollHappyWan, submitHappyWan } from "@/lib/happywan-client";
 import { looksLikeImage, muapiKeyIsTest } from "@/lib/happywan-muapi";
+import { usd } from "@/lib/renders";
+import { passVideo } from "@/lib/video-sound";
 import { mp3DurationSeconds } from "@/lib/podcast/mp3-duration";
 import {
   BLOCK_CHOICES,
@@ -116,7 +118,7 @@ function httpsUrl(value: unknown, label: string): string {
       if (url.protocol === "https:") return url.href;
     } catch { /* falls through */ }
   }
-  throw new HttpError(400, `${label}: an https:// image address is required.`);
+  throw new HttpError(400, `${label} : il faut une adresse d'image en https://.`);
 }
 
 const shortText = (value: unknown, max = 160) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -128,6 +130,13 @@ export async function GET(request: NextRequest) {
   try {
     const service = createServiceClient();
     const runId = new URL(request.url).searchParams.get("run_id");
+    const sound = new URL(request.url).searchParams.get("sound");
+    if (runId && sound) {
+      const run = await loadRun(service, runId, auth.user.id);
+      const url = sound === "final" ? run.final_url : (await loadBlocks(service, run.id)).find((b) => String(b.block_index) === sound)?.video_url;
+      if (!url) throw new HttpError(404, "Cette vidéo n'existe pas encore.");
+      return await passVideo(url);
+    }
     if (runId) return NextResponse.json(await snapshot(service, await loadRun(service, runId, auth.user.id)));
 
     const { data: podcasts, error } = await service
@@ -136,12 +145,12 @@ export async function GET(request: NextRequest) {
       .order("created_at", { ascending: false }).limit(30);
     if (error) throw error;
     const { data: runs, error: runsError } = await service
-      .from(RUNS).select("id,podcast_id,status,created_at").eq("user_id", auth.user.id)
+      .from(RUNS).select("id,podcast_id,status,reserved_cents,final_url,created_at").eq("user_id", auth.user.id)
       .order("created_at", { ascending: false }).limit(30);
     if (runsError) throw runsError;
     const provider = happyWanProvider();
     const warning = provider === "muapi" && (await muapiKeyIsTest()) === true
-      ? "MUAPI_API_KEY is a MuAPI TEST key: it returns a fake image instead of a video. Put the real key in Vercel and redeploy. Nothing will be sent until then."
+      ? "MUAPI_API_KEY est une clé de TEST MuAPI : elle renvoie une fausse image au lieu d'une vidéo. Mettez la vraie clé dans Vercel et redéployez. Rien ne sera envoyé d'ici là."
       : null;
     return NextResponse.json({ enabled: true, provider, provider_warning: warning, podcasts: podcasts ?? [], runs: runs ?? [], max_cents: maxCents() });
   } catch (e) { return failure(e); }
@@ -150,7 +159,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (auth.response) return auth.response;
-  if (!enabled()) return NextResponse.json({ error: "Multi-shot podcast is switched off." }, { status: 404 });
+  if (!enabled()) return NextResponse.json({ error: "Le podcast multi-plans est désactivé." }, { status: 404 });
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
     const service = createServiceClient();
@@ -169,7 +178,7 @@ export async function POST(request: NextRequest) {
       case "redo": await redo(service, run, body); break;
       case "assemble": await assemble(service, run); break;
       case "cancel": await cancel(service, run); break;
-      default: throw new HttpError(400, "Unknown action.");
+      default: throw new HttpError(400, "Action inconnue.");
     }
     return NextResponse.json(await snapshot(service, await loadRun(service, run.id, userId)));
   } catch (e) { return failure(e); }
@@ -179,16 +188,16 @@ function failure(e: unknown) {
   if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
   if (e instanceof MultishotPlanError) return NextResponse.json({ error: e.message }, { status: 400 });
   console.error("[podcast-multishot]", e);
-  return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  return NextResponse.json({ error: "Erreur interne du serveur." }, { status: 500 });
 }
 
 // ── Plan ────────────────────────────────────────────────────────────────────
 
 async function buildPlan(service: Service, body: Record<string, unknown>, userId: string) {
   const images = [
-    httpsUrl(body.wide_url, "Wide shot"),
-    httpsUrl(body.host_url, "Host close-up"),
-    httpsUrl(body.guest_url, "Guest close-up"),
+    httpsUrl(body.wide_url, "Plan large"),
+    httpsUrl(body.host_url, "Gros plan de gauche"),
+    httpsUrl(body.guest_url, "Gros plan de droite"),
   ];
   const blockSeconds = (BLOCK_CHOICES as readonly number[]).includes(Number(body.block_seconds))
     ? Number(body.block_seconds) : DEFAULT_BLOCK_SECONDS;
@@ -196,7 +205,7 @@ async function buildPlan(service: Service, body: Record<string, unknown>, userId
   const { data: podcast, error: podcastError } = await service
     .from("podcasts").select("id,user_id,language,aspect_ratio").eq("id", String(body.podcast_id ?? "")).maybeSingle();
   if (podcastError) throw podcastError;
-  if (!podcast || podcast.user_id !== userId) throw new HttpError(404, "Podcast not found.");
+  if (!podcast || podcast.user_id !== userId) throw new HttpError(404, "Podcast introuvable.");
 
   const [{ data: speakers, error: speakersError }, { data: segments, error: segmentsError }] = await Promise.all([
     service.from("podcast_speakers").select("id,role,name").eq("podcast_id", podcast.id),
@@ -205,28 +214,28 @@ async function buildPlan(service: Service, body: Record<string, unknown>, userId
   if (speakersError) throw speakersError;
   if (segmentsError) throw segmentsError;
   const rows = segments ?? [];
-  if (rows.length === 0) throw new HttpError(400, "This podcast has no dialogue yet.");
-  if (rows.length > MAX_LINES) throw new HttpError(400, `Too many lines (${MAX_LINES} at most).`);
+  if (rows.length === 0) throw new HttpError(400, "Ce podcast n'a pas encore de dialogue.");
+  if (rows.length > MAX_LINES) throw new HttpError(400, `Trop de répliques (${MAX_LINES} au maximum).`);
   if (rows.some((s) => s.status !== "ready" || !s.audio_url)) {
-    throw new HttpError(400, "Generate the voices of every line first.");
+    throw new HttpError(400, "Générez d'abord la voix de chaque réplique.");
   }
   const byId = new Map((speakers ?? []).map((s) => [s.id as string, s]));
   const overrides = (body.line_texts && typeof body.line_texts === "object" ? body.line_texts : {}) as Record<string, unknown>;
   const host = (speakers ?? []).find((s) => s.role === "host");
   const guest = (speakers ?? []).find((s) => s.role === "guest");
-  if (!host || !guest) throw new HttpError(400, "This podcast needs a host and a guest.");
+  if (!host || !guest) throw new HttpError(400, "Ce podcast doit avoir un animateur et un invité.");
 
   const durations = await inBatches(rows, 8, (s) => audioSeconds(s.audio_url as string));
   // The recordings as they are: voice samples and speaking pace come from here.
   const measuredLines: DialogueLine[] = rows.map((s, i) => {
     const seconds = durations[i];
-    if (!seconds) throw new HttpError(400, `The audio of line ${i + 1} cannot be read. Generate it again.`);
+    if (!seconds) throw new HttpError(400, `Le son de la réplique ${i + 1} est illisible. Générez-le à nouveau.`);
     return { id: s.id as string, role: byId.get(s.speaker_id)?.role as SpeakerRole, text: s.text as string, seconds, audioUrl: s.audio_url as string };
   });
   // Lines edited before the start keep the pace of their recorded voice.
   const lines = measuredLines.map((measured, i) => {
     if (!Object.hasOwn(overrides, measured.id)) return measured;
-    const text = cleanLineText(overrides[measured.id], `Line ${i + 1}`);
+    const text = cleanLineText(overrides[measured.id], `Réplique ${i + 1}`);
     return { ...measured, text, seconds: estimateSeconds(measured, text) };
   });
 
@@ -241,10 +250,10 @@ async function buildPlan(service: Service, body: Record<string, unknown>, userId
   };
   const warnings: string[] = [];
   if (!cast.hostLook || !cast.guestLook) {
-    warnings.push("Describe both hosts in a few words (e.g. 'man, navy turtleneck'): without it the model can give a line the wrong voice.");
+    warnings.push("Décrivez les deux personnes en quelques mots, en anglais (par exemple « man, navy turtleneck ») : sinon le modèle peut donner une réplique à la mauvaise voix.");
   }
   if (/^(host|guest)$/i.test(cast.hostName) || /^(host|guest)$/i.test(cast.guestName)) {
-    warnings.push("The hosts are called 'Host' and 'Guest': their real first names help the model keep each voice with its face.");
+    warnings.push("Les personnes s'appellent « Host » et « Guest » : de vrais prénoms aident le modèle à garder chaque voix avec son visage.");
   }
   return {
     podcastId: podcast.id as string,
@@ -277,7 +286,7 @@ function publicPlan(plan: Plan) {
     guest_name: plan.inputs.cast.guestName,
     blocks: plan.blocks.map((b) => ({
       index: b.index, seconds: b.seconds, cents: costCents(b.seconds, plan.rate), prompt: b.prompt,
-      lines: b.lines.map((l) => ({ id: l.id, role: l.role, shot: l.shot, text: l.text })),
+      lines: b.lines.map((l) => ({ id: l.id, role: l.role, shot: l.shot, text: l.text, from: l.start, to: l.end })),
     })),
   };
 }
@@ -302,24 +311,24 @@ async function start(service: Service, body: Record<string, unknown>, userId: st
   const plan = await buildPlan(service, body, userId);
   const cap = maxCents();
   if (plan.totalCents > cap) {
-    throw new HttpError(400, `This podcast costs ${usd(plan.totalCents)}, above the ${usd(cap)} cap.`);
+    throw new HttpError(400, `Ce podcast coûte ${usd(plan.totalCents)}, au-dessus du plafond de ${usd(cap)}.`);
   }
   if (body.confirm_cents !== plan.totalCents) {
-    throw new HttpError(409, `The price is ${usd(plan.totalCents)}. Confirm this amount to start.`);
+    throw new HttpError(409, `Le prix est de ${usd(plan.totalCents)}. Confirmez ce montant pour lancer.`);
   }
   const { data: run, error } = await service.from(RUNS).insert({
     podcast_id: plan.podcastId, user_id: userId, aspect_ratio: plan.aspectRatio, inputs: plan.inputs,
     cents_per_second: plan.rate, max_cents: cap,
   }).select("*").single();
   if (error) {
-    if ((error as { code?: string }).code === "23505") throw new HttpError(409, "This podcast already has an open run.");
+    if ((error as { code?: string }).code === "23505") throw new HttpError(409, "Ce podcast a déjà un lancement ouvert.");
     throw error;
   }
   const { error: blocksError } = await service.from(BLOCKS).insert(
     plan.blocks.map((b) => ({ run_id: run.id, block_index: b.index, seconds: b.seconds, prompt: b.prompt })),
   );
   if (blocksError) {
-    await service.from(RUNS).update({ status: "cancelled", error_message: "Could not save the plan" }).eq("id", run.id);
+    await service.from(RUNS).update({ status: "cancelled", error_message: "Le plan n'a pas pu être enregistré" }).eq("id", run.id);
     throw blocksError;
   }
   const blocks = await loadBlocks(service, run.id);
@@ -330,13 +339,13 @@ async function start(service: Service, body: Record<string, unknown>, userId: st
 async function continueRun(service: Service, run: RunRow, confirm: unknown, onlyNext: boolean) {
   mustBeActive(run);
   const blocks = await loadBlocks(service, run.id);
-  if (blocks[0]?.status !== "ready") throw new HttpError(409, "Watch the first block before sending the others.");
+  if (blocks[0]?.status !== "ready") throw new HttpError(409, "Regardez le premier bloc avant d'envoyer les autres.");
   // Blocks whose text was edited after their video come first: they are redone with the new text.
   const planned = [...blocks.filter((b) => b.status === "ready" && textChanged(run, b.block_index)), ...blocks.filter((b) => b.status === "planned")]
     .slice(0, onlyNext ? 1 : undefined);
-  if (planned.length === 0) throw new HttpError(409, "Every block has already been sent.");
+  if (planned.length === 0) throw new HttpError(409, "Tous les blocs ont déjà été envoyés.");
   const cents = planned.reduce((sum, b) => sum + costCents(b.seconds, run.cents_per_second), 0);
-  if (confirm !== cents) throw new HttpError(409, `The price is ${usd(cents)}. Confirm this amount to continue.`);
+  if (confirm !== cents) throw new HttpError(409, `Le prix est de ${usd(cents)}. Confirmez ce montant pour continuer.`);
   const deadline = Date.now() + SUBMIT_BUDGET_MS;
   for (const block of planned) {
     if (Date.now() > deadline) return; // the remaining blocks stay "planned": press again
@@ -348,13 +357,13 @@ async function continueRun(service: Service, run: RunRow, confirm: unknown, only
 async function redo(service: Service, run: RunRow, body: Record<string, unknown>) {
   mustBeActive(run);
   const block = (await loadBlocks(service, run.id)).find((b) => b.block_index === body.block_index);
-  if (!block) throw new HttpError(404, "Block not found.");
-  if (!["ready", "failed", "uncertain"].includes(block.status)) throw new HttpError(409, "This block is not finished.");
+  if (!block) throw new HttpError(404, "Bloc introuvable.");
+  if (!["ready", "failed", "uncertain"].includes(block.status)) throw new HttpError(409, "Ce bloc n'est pas terminé.");
   if (block.status === "uncertain" && body.checked_with_provider !== true) {
-    throw new HttpError(409, "This block may already be billed: check the provider's dashboard first.");
+    throw new HttpError(409, "Ce bloc a peut-être déjà été facturé : regardez d'abord le tableau de bord du fournisseur.");
   }
   const cents = costCents(block.seconds, run.cents_per_second);
-  if (body.confirm_cents !== cents) throw new HttpError(409, `The price is ${usd(cents)}. Confirm this amount to redo it.`);
+  if (body.confirm_cents !== cents) throw new HttpError(409, `Le prix est de ${usd(cents)}. Confirmez ce montant pour le refaire.`);
   await sendBlock(service, run, block);
 }
 
@@ -366,7 +375,7 @@ async function sendBlock(service: Service, run: RunRow, block: BlockRow): Promis
     .eq("id", block.id).eq("status", block.status).eq("attempt", block.attempt)
     .select("id").maybeSingle();
   if (claimError) throw claimError;
-  if (!claimed) throw new HttpError(409, "This block has just been sent by another request.");
+  if (!claimed) throw new HttpError(409, "Ce bloc vient d'être envoyé par une autre demande.");
 
   const mark = async (patch: Record<string, unknown>) => {
     const { error } = await service.from(BLOCKS).update(patch).eq("id", block.id).eq("attempt", attempt);
@@ -375,7 +384,7 @@ async function sendBlock(service: Service, run: RunRow, block: BlockRow): Promis
   const cents = costCents(block.seconds, run.cents_per_second);
   if (!(await moveReserved(service, run.id, cents))) {
     await mark({ status: block.status, error_message: block.error_message });
-    throw new HttpError(409, `Cap reached: ${usd(run.max_cents)} for this run.`);
+    throw new HttpError(409, `Plafond atteint : ${usd(run.max_cents)} pour ce lancement.`);
   }
   try {
     const task = await submitHappyWan({
@@ -422,17 +431,17 @@ async function editBlock(service: Service, run: RunRow, body: Record<string, unk
   mustBeActive(run);
   const { cast, plan } = run.inputs;
   const stored = plan?.find((b) => b.index === body.block_index);
-  if (!cast || !stored) throw new HttpError(409, "This run was started before text editing existed.");
+  if (!cast || !stored) throw new HttpError(409, "Ce lancement date d'avant la modification des textes.");
   const block = (await loadBlocks(service, run.id)).find((b) => b.block_index === body.block_index);
-  if (!block) throw new HttpError(404, "Block not found.");
+  if (!block) throw new HttpError(404, "Bloc introuvable.");
   if (!["planned", "failed", "ready"].includes(block.status)) {
-    throw new HttpError(409, "This block is being generated or may be billed: its text cannot change now.");
+    throw new HttpError(409, "Ce bloc est en cours de création, ou peut-être facturé : son texte ne peut pas changer maintenant.");
   }
   const texts = Array.isArray(body.texts) ? body.texts : [];
-  if (texts.length !== stored.lines.length) throw new HttpError(400, "One text per line is required.");
+  if (texts.length !== stored.lines.length) throw new HttpError(400, "Il faut un texte par réplique.");
 
   const lines = stored.lines.map((line, i) => {
-    const text = cleanLineText(texts[i], `Line ${i + 1}`);
+    const text = cleanLineText(texts[i], `Réplique ${i + 1}`);
     return { ...line, text, seconds: estimateSeconds(line, text), audioUrl: "" };
   });
   const layout = layoutBlock(stored.index, lines);
@@ -441,7 +450,7 @@ async function editBlock(service: Service, run: RunRow, body: Record<string, unk
     .eq("id", block.id).eq("status", block.status).eq("attempt", block.attempt)
     .select("id").maybeSingle();
   if (error) throw error;
-  if (!saved) throw new HttpError(409, "This block has just changed: reload and try again.");
+  if (!saved) throw new HttpError(409, "Ce bloc vient de changer : rechargez la page et réessayez.");
   const nextPlan = plan!.map((b) => (b.index === stored.index
     ? { index: b.index, lines: lines.map(storedLine), text_changed: block.status === "ready" }
     : b));
@@ -470,13 +479,13 @@ async function poll(service: Service, run: RunRow) {
     const mark = (patch: Record<string, unknown>) =>
       service.from(BLOCKS).update(patch).eq("id", block.id).eq("attempt", block.attempt).eq("status", block.status);
     if (block.status === "submitting" && age(block.updated_at) > STUCK_SUBMIT_MS) {
-      await mark({ status: "uncertain", error_message: "Interrupted while sending: it may have been billed." });
+      await mark({ status: "uncertain", error_message: "Interrompu pendant l'envoi : il a peut-être été facturé." });
     }
     if (block.status !== "processing" || downloads >= 2) continue;
     try {
       const result = await pollHappyWan({ statusUrl: block.status_url ?? "", responseUrl: block.response_url ?? "" });
       if (result.status === "ready" && looksLikeImage(result.videoUrl)) {
-        await mark({ status: "failed", error_message: "The provider returned an image, not a video." });
+        await mark({ status: "failed", error_message: "Le fournisseur a renvoyé une image, pas une vidéo." });
         continue;
       }
       if (result.status === "failed") await mark({ status: "failed", error_message: result.error });
@@ -493,28 +502,28 @@ async function poll(service: Service, run: RunRow) {
 
 async function assemble(service: Service, run: RunRow) {
   const stuck = run.status === "assembling" && age(run.updated_at) > STUCK_ASSEMBLY_MS;
-  if (run.status !== "active" && run.status !== "failed" && !stuck) throw new HttpError(409, "This run cannot be assembled.");
+  if (run.status !== "active" && run.status !== "failed" && !stuck) throw new HttpError(409, "Ce lancement ne peut pas être monté.");
   const blocks = await loadBlocks(service, run.id);
-  if (blocks.length === 0 || blocks.some((b) => b.status !== "ready")) throw new HttpError(409, "Every block must be ready first.");
+  if (blocks.length === 0 || blocks.some((b) => b.status !== "ready")) throw new HttpError(409, "Tous les blocs doivent d'abord être prêts.");
   const { data: claimed, error } = await service.from(RUNS).update({ status: "assembling", error_message: null })
     .eq("id", run.id).eq("status", run.status).eq("updated_at", run.updated_at).select("id").maybeSingle();
   if (error) throw error;
-  if (!claimed) throw new HttpError(409, "Already being assembled.");
+  if (!claimed) throw new HttpError(409, "Le montage est déjà en cours.");
   try {
     await triggerAssemblePodcastMultishot(run.id);
   } catch (e) {
-    await service.from(RUNS).update({ status: "active", error_message: "Could not start the assembly" })
+    await service.from(RUNS).update({ status: "active", error_message: "Le montage n'a pas pu démarrer" })
       .eq("id", run.id).eq("status", "assembling");
     console.error("[podcast-multishot] assemble", e);
-    throw new HttpError(502, "Could not start the assembly.");
+    throw new HttpError(502, "Le montage n'a pas pu démarrer.");
   }
 }
 
 async function cancel(service: Service, run: RunRow) {
-  if (run.status !== "active" && run.status !== "failed") throw new HttpError(409, "This run is already closed.");
+  if (run.status !== "active" && run.status !== "failed") throw new HttpError(409, "Ce lancement est déjà fermé.");
   const blocks = await loadBlocks(service, run.id);
   if (blocks.some((b) => b.status === "processing" || b.status === "submitting")) {
-    throw new HttpError(409, "A block is being generated: wait for it to finish.");
+    throw new HttpError(409, "Un bloc est en cours de création : attendez qu'il se termine.");
   }
   const { error } = await service.from(RUNS).update({ status: "cancelled" }).eq("id", run.id).eq("status", run.status);
   if (error) throw error;
@@ -525,7 +534,7 @@ async function cancel(service: Service, run: RunRow) {
 async function loadRun(service: Service, id: unknown, userId: string): Promise<RunRow> {
   const { data, error } = await service.from(RUNS).select("*").eq("id", String(id ?? "")).maybeSingle();
   if (error) throw error;
-  if (!data || data.user_id !== userId) throw new HttpError(404, "Run not found.");
+  if (!data || data.user_id !== userId) throw new HttpError(404, "Lancement introuvable.");
   return data as RunRow;
 }
 
@@ -543,11 +552,13 @@ async function snapshot(service: Service, run: RunRow) {
       max_cents: run.max_cents, final_url: run.final_url, error: run.error_message,
     },
     blocks: blocks.map((b) => {
-      const lines = run.inputs.plan?.find((p) => p.index === b.block_index)?.lines;
+      const stored = run.inputs.plan?.find((p) => p.index === b.block_index)?.lines;
+      const lines = stored && layoutBlock(b.block_index, stored.map((l) => ({ ...l, audioUrl: "" }))).lines;
       return {
         index: b.block_index, seconds: b.seconds, cents: costCents(b.seconds, run.cents_per_second),
         status: b.status, video_url: b.status === "ready" ? b.video_url : null, error: b.error_message,
-        lines: lines?.map((l) => ({ role: l.role, shot: l.shot, text: l.text })) ?? null,
+        updated_at: b.updated_at,
+        lines: lines?.map((l) => ({ role: l.role, shot: l.shot, text: l.text, from: l.start, to: l.end })) ?? null,
         text_changed: b.status === "ready" && textChanged(run, b.block_index),
         editable: !!lines && !!run.inputs.cast && run.status === "active" && ["planned", "failed", "ready"].includes(b.status),
       };
@@ -558,7 +569,6 @@ async function snapshot(service: Service, run: RunRow) {
 }
 
 function mustBeActive(run: RunRow) {
-  if (run.status !== "active") throw new HttpError(409, "This run is closed.");
+  if (run.status !== "active") throw new HttpError(409, "Ce lancement est fermé.");
 }
 const age = (iso: string) => Date.now() - new Date(iso).getTime();
-const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;

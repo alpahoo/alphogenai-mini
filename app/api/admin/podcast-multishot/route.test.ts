@@ -138,7 +138,13 @@ describe("who may use it", () => {
     expect((await post({ action: "quote", ...form })).status).toBe(404);
     db.podcasts[0].user_id = ADMIN.id;
     const { runId } = await startRun();
+    const sound = (what: string) => GET({ url: `http://localhost/x?run_id=${runId}&sound=${what}` } as never);
+    expect([(await sound("0")).status, (await sound("final")).status]).toEqual([404, 404]); // no video yet
+    Object.assign(blocks()[0], { video_url: "https://r2.test/b.mp4" });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("video")));
+    expect(await (await sound("0")).text()).toBe("video");
     run().user_id = "someone-else";
+    expect((await sound("0")).status).toBe(404);
     expect((await post({ action: "poll", run_id: runId })).status).toBe(404);
   });
 });
@@ -370,7 +376,7 @@ describe("with MuAPI, the default provider", () => {
   });
   it("warns on the page and sends nothing with a MuAPI test key", async () => {
     muTestKey = true;
-    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).provider_warning).toContain("TEST key");
+    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).provider_warning).toContain("clé de TEST");
     await startRun();
     expect(submits).toHaveLength(0);
     expect(blocks()[0].status).toBe("failed");
@@ -391,10 +397,10 @@ describe("changing the text before paying", () => {
   it("warns when the hosts have no look or a generic name, without blocking", async () => {
     const plain = await post({ action: "quote", ...form });
     expect(plain.status).toBe(200);
-    expect(plain.body.warnings).toEqual([expect.stringContaining("Describe both hosts")]);
+    expect(plain.body.warnings).toEqual([expect.stringContaining("Décrivez les deux personnes")]);
     db.podcast_speakers[0].name = "Host";
     const generic = await post({ action: "quote", ...form, ...looks });
-    expect(generic.body.warnings).toEqual([expect.stringContaining("real first names")]);
+    expect(generic.body.warnings).toEqual([expect.stringContaining("vrais prénoms")]);
     const named = await post({ action: "quote", ...form, ...looks, host_name: "Paul" });
     expect(named.body).toMatchObject({ warnings: [], host_name: "Paul" });
     expect(named.body.blocks[0].prompt).toContain("Paul is the person on the left (man, navy turtleneck)");

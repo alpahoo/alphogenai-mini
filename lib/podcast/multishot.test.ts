@@ -27,8 +27,8 @@ describe("planBlocks", () => {
   });
   it("gives a very short dialogue a playable length", () => expect(planBlocks([line("host", 1)], 30)[0].seconds).toBe(4));
   it("refuses a line that cannot fit, missing audio, or an empty podcast", () => {
-    expect(() => planBlocks([line("host", 31)], 30)).toThrow(/split it/);
-    expect(() => planBlocks([line("host", Number.NaN)], 30)).toThrow(/audio/);
+    expect(() => planBlocks([line("host", 31)], 30)).toThrow(/coupez-la/);
+    expect(() => planBlocks([line("host", Number.NaN)], 30)).toThrow(/son utilisable/);
     expect(() => planBlocks([], 30)).toThrow();
   });
 });
@@ -46,13 +46,13 @@ describe("editing a line", () => {
     const block = layoutBlock(2, lines);
     expect(block).toMatchObject({ index: 2, seconds: 12 });
     expect(block.lines[1].end).toBeCloseTo(12, 6);
-    expect(() => layoutBlock(0, [{ ...line("host", 46), shot: "wide" }])).toThrow(/Block 1 would last 47 s.*Shorten/);
+    expect(() => layoutBlock(0, [{ ...line("host", 46), shot: "wide" }])).toThrow(/bloc 1 durerait 47 s.*Raccourcissez/);
   });
   it("cleans typed text and refuses empty or huge lines", () => {
     expect(cleanLineText("  deux\n lignes ", "Line 1")).toBe("deux lignes");
-    expect(() => cleanLineText("   ", "Line 2")).toThrow(/Line 2 is empty/);
-    expect(() => cleanLineText("x".repeat(601), "Line 3")).toThrow(/too long/);
-    expect(() => cleanLineText(42, "Line 4")).toThrow(/empty/);
+    expect(() => cleanLineText("   ", "Line 2")).toThrow(/Line 2 : le texte est vide/);
+    expect(() => cleanLineText("x".repeat(601), "Line 3")).toThrow(/trop long/);
+    expect(() => cleanLineText(42, "Line 4")).toThrow(/vide/);
   });
 });
 
