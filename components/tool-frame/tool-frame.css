@@ -83,6 +83,9 @@ select.tf-input { background: var(--sg2-bg-raised); cursor: pointer; }
 .tf-playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; pointer-events: none; }
 .tf-timeline__ticks { display: flex; justify-content: space-between; margin-top: 5px; font-size: 12px; color: var(--sg2-text-muted); font-variant-numeric: tabular-nums; }
 
+.tf-timeline__now { margin: 6px 0 0; min-height: 20px; font-size: 14px; line-height: 20px; color: var(--sg2-text-secondary); overflow-wrap: anywhere; }
+.tf-timeline__now b { font-weight: 600; color: var(--sg2-text-primary); }
+
 .tf-phone { display: none; }
 @media (max-width: 899px) {
   .tf-page .sj-stage { --sj-stage-pad: 14px; height: auto; min-height: 0; }

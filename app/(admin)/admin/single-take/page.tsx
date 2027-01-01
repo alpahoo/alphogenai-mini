@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useSearchParams } from "next/navigation";
 import { ExternalLink } from "lucide-react";
 import { ProgressCard, Player, useNow } from "@/components/tool-frame/stage";
+import { heardMoments, timesHint, useHeard, type Spoken } from "@/components/tool-frame/heard";
 import { ScriptTimeline, Takes, type Moment, type TakeTile } from "@/components/tool-frame/strip";
 import { Button, Note, Reason, Segmented, ToolFrame } from "@/components/tool-frame/tool-frame";
 import { estimatedPercent, usd, usualTakeSeconds } from "@/lib/renders";
@@ -27,16 +28,22 @@ const factsOf = (t: Take) => `${t.inputs.mode === "extend" ? "+" : ""}${t.second
 const dateOf = (t: Take) => new Date(t.created_at).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 const percentOf = (t: Take, now: number) => estimatedPercent(now - Date.parse(t.created_at), usualTakeSeconds(t.seconds, t.resolution));
 
-function momentsOf(inputs: TakeInputs): Moment[] {
+function momentsOf(inputs: TakeInputs): { planned: Moment[]; spoken: Spoken[] } {
   const off = offCamera(inputs);
-  return scriptMoments(inputs.script, characters(inputs)).map((m) => {
+  const moments = scriptMoments(inputs.script, characters(inputs));
+  const isOff = (speaker: string) => off !== null && fold(speaker) === fold(off);
+  const spoken: Spoken[] = moments.flatMap((m) => m.lines.map((l) => ({
+    text: l.text, from: m.from, to: m.to, title: l.speaker ?? "?", tone: !l.speaker || l.unclear ? "unclear" : isOff(l.speaker) ? "off" : "on",
+  })));
+  const planned: Moment[] = moments.map((m) => {
     const speakers = [...new Set(m.lines.map((l) => l.speaker ?? "?"))];
     const unclear = m.lines.some((l) => !l.speaker || l.unclear);
     return {
       from: m.from, to: m.to, title: speakers.join(", ") || "Silence", text: m.lines.map((l) => `« ${l.text} »`).join(" "),
-      tone: m.lines.length === 0 ? "silent" : unclear ? "unclear" : speakers.every((s) => off !== null && fold(s) === fold(off)) ? "off" : "on",
+      tone: m.lines.length === 0 ? "silent" : unclear ? "unclear" : speakers.every(isOff) ? "off" : "on",
     };
   });
+  return { planned, spoken };
 }
 
 function Sources({ form }: { form: TakeInputs }) {
@@ -158,7 +165,11 @@ function SingleTake() {
   const selected = takes.find((t) => t.id === selectedId) ?? null;
   const shownTake = view === "take" ? selected : null;
   const shownInputs = shownTake?.inputs ?? form;
-  const moments = useMemo(() => momentsOf(shownInputs), [shownInputs]);
+  const script = useMemo(() => momentsOf(shownInputs), [shownInputs]);
+  // A continued video starts with the earlier one: its lines are not in this script, so the written times are kept.
+  const extended = shownTake?.inputs.mode === "extend";
+  const heard = useHeard(shownTake?.video_url, shownTake && !extended ? `/api/admin/single-take?sound=${shownTake.id}` : null, script.spoken);
+  const moments = heard.state === "ready" ? heardMoments(script.spoken, heard.lines, heard.seconds) : script.planned;
   const fixes = useMemo(() => directorNotes(form).filter((n) => n.level === "fix").length, [form]);
 
   if (enabled === null) return <div className="grid h-full place-items-center p-6 text-sm text-muted-foreground">{error ?? "Chargement…"}</div>;
@@ -175,9 +186,10 @@ function SingleTake() {
       : <Reason>{form.mode === "extend" ? "+" : ""}{form.seconds} s en {form.resolution} chez {TAKE_PROVIDERS[form.provider]}{quote.credits !== undefined && `, ${quote.credits.toLocaleString("fr-FR")} crédits`}. Relisez tout avant de payer.</Reason>}
   </>);
 
+  const before = extended && shownTake ? Math.max(0, (video.current?.duration || 0) - shownTake.seconds) : 0;
   const pickMoment = (index: number) => {
     const moment = moments[index];
-    if (shownTake?.video_url && video.current) { video.current.currentTime = moment.from; return; }
+    if (shownTake?.video_url && video.current) { video.current.currentTime = moment.from + before; return; }
     if (shownTake) return;
     show("script");
     const place = scriptMoments(form.script, []).at(index);
@@ -211,8 +223,8 @@ function SingleTake() {
       </>}
       bar={<Segmented ariaLabel="Affichage" options={views} value={view} onChange={(next) => { setView(next); setClosing(false); }} />}
       strip={<>
-        {moments.length > 0 && <ScriptTimeline moments={moments} seconds={shownTake?.seconds ?? form.seconds} at={shownTake?.video_url ? at : null} onPick={pickMoment}
-          hint={shownTake?.video_url ? "Appuyez sur un moment pour y aller" : shownTake ? "Le script de cette prise" : "Appuyez sur un moment pour l'écrire"} />}
+        {moments.length > 0 && <ScriptTimeline moments={moments} seconds={shownTake?.seconds ?? form.seconds} at={shownTake?.video_url && at >= before ? at - before : null} onPick={pickMoment}
+          hint={shownTake?.video_url ? timesHint(heard.state) : shownTake ? "Le script de cette prise" : "Appuyez sur un moment pour l'écrire"} />}
         <Takes takes={tiles} selectedId={shownTake?.id ?? null} onSelect={select} />
       </>}>
 

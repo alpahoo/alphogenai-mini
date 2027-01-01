@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  ArrowLeft, BarChart3, Clapperboard, Cpu, Film, Images, Layers, Paintbrush, Podcast, Replace, Shield, SlidersHorizontal, Sparkles, UserRoundCog, Users, Wand2,
+  ArrowLeft, BarChart3, Clapperboard, Cpu, Film, Images, Layers, Paintbrush, Podcast, Replace, Shield, SlidersHorizontal, Sparkles, UserRoundCog, Users,
 } from "lucide-react";
 
+/** Model Jutsu and Viggle Remake are left out since 1 January 2027: Remplacer does their work. Their pages still answer at /admin/studio/modeljutsu and /admin/studio/remake. */
 export const NAV_GROUPS = [
   { title: "Créer", items: [
     { href: "/admin/studio", label: "Image et vidéo", icon: Sparkles },
@@ -14,9 +15,6 @@ export const NAV_GROUPS = [
     { href: "/admin/studio/replace", label: "Remplacer", icon: Replace },
     { href: "/admin/single-take", label: "Plan unique", icon: Clapperboard },
     { href: "/admin/podcast-multishot", label: "Podcast multi-plans", icon: Podcast },
-    { href: "/admin/video-presenters", label: "Présentateurs", icon: UserRoundCog },
-    { href: "/admin/studio/modeljutsu", label: "Model Jutsu", icon: Wand2 },
-    { href: "/admin/studio/remake", label: "Viggle Remake", icon: Wand2 },
   ] },
   { title: "Bibliothèque", items: [
     { href: "/admin/gallery", label: "Galerie", icon: Images },
@@ -25,6 +23,7 @@ export const NAV_GROUPS = [
     { href: "/admin", label: "Tableau de bord", icon: BarChart3 },
     { href: "/admin/jobs", label: "Tous les travaux", icon: Film },
     { href: "/admin/users", label: "Utilisateurs", icon: Users },
+    { href: "/admin/video-presenters", label: "Demandes de présentateurs", icon: UserRoundCog },
     { href: "/admin/engines", label: "Moteurs", icon: Cpu },
     { href: "/admin/modules", label: "Modules", icon: SlidersHorizontal },
     { href: "/admin/template", label: "Apparence du site", icon: Paintbrush },

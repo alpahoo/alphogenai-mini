@@ -1,13 +1,13 @@
 "use client";
 
-import { Maximize2, Upload, X } from "lucide-react";
-import { Button, Field, Fold, Hint, Segmented, Step } from "@/components/tool-frame/tool-frame";
+import { Maximize2, X } from "lucide-react";
+import { Button, Field, FileButton, Fold, Hint, Segmented, Step } from "@/components/tool-frame/tool-frame";
 import {
   CAMERAS, MAX_IMAGES, MAX_NOTE, MAX_OFFSCREEN, MAX_SCENE, MAX_SCRIPT, MAX_VIDEOS, MAX_VOICES, TAKE_ASPECTS, TAKE_PROVIDERS, TAKE_RESOLUTIONS, TAKE_SECONDS,
   VOICE_MIN_SECONDS, type LanguageKey, type TakeInputs, type TakeMode, type TakeProvider, type TakeReference,
 } from "@/lib/single-take";
 import { VOICE_SAMPLE_SECONDS, voiceSampleFrom } from "@/lib/voice-sample";
-import { send } from "./shared";
+import { send } from "@/components/tool-frame/upload";
 
 const MODES: Record<TakeMode, [string, string]> = {
   image: ["Une image", "C'est la première image exacte. Le modèle invente les voix."],
@@ -23,15 +23,6 @@ export const SCRIPT_EXAMPLE = `0-4s: VINCENT looks up, calm: "Nom. Prénom." THE
 
 export type Edit = (patch: Partial<TakeInputs> | ((now: TakeInputs) => Partial<TakeInputs>)) => void;
 type Act = (work: () => Promise<void>) => void;
-
-function FileButton({ label, text = "Choisir", accept, disabled, onFile }: { label: string; text?: string; accept: string; disabled: boolean; onFile: (file: File) => void }) {
-  return (
-    <label className="sj-btn sj-btn--secondary tf-file" style={{ flex: "none" }}><Upload size={14} aria-hidden="true" /> {text}
-      <input type="file" accept={accept} aria-label={label} disabled={disabled}
-        onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ""; if (file) onFile(file); }} />
-    </label>
-  );
-}
 
 function References<T extends TakeReference>({ title, hint, items, blank, max, accept, disabled, onChange, onFile }: {
   title: string; hint: string; items: T[]; blank: T; max: number; accept: string; disabled: boolean; onChange: (items: T[]) => void; onFile: (file: File) => void;

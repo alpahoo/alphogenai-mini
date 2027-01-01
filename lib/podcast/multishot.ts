@@ -64,15 +64,15 @@ export function assignShots(lines: { role: SpeakerRole }[], blockStarts: Set<num
 }
 
 export function planBlocks(lines: DialogueLine[], maxSeconds: number): PlannedBlock[] {
-  if (lines.length === 0) throw new MultishotPlanError("This podcast has no dialogue yet.");
+  if (lines.length === 0) throw new MultishotPlanError("Ce podcast n'a pas encore de dialogue.");
   const limit = Math.min(MODEL_MAX_SECONDS, Math.max(BLOCK_MIN_SECONDS, maxSeconds));
 
   const groups: { from: number; to: number; seconds: number }[] = [];
   lines.forEach((line, i) => {
-    if (!(line.seconds > 0)) throw new MultishotPlanError(`Line ${i + 1} has no usable audio.`);
+    if (!(line.seconds > 0)) throw new MultishotPlanError(`La réplique ${i + 1} n'a pas de son utilisable.`);
     const needed = line.seconds + GAP_SECONDS;
     if (Math.ceil(needed) > limit) {
-      throw new MultishotPlanError(`Line ${i + 1} lasts ${line.seconds.toFixed(1)} s: split it, the limit is ${limit} s.`);
+      throw new MultishotPlanError(`La réplique ${i + 1} dure ${line.seconds.toFixed(1)} s : coupez-la en deux, la limite est de ${limit} s.`);
     }
     const current = groups[groups.length - 1];
     if (current && Math.ceil(current.seconds + needed) <= limit) {
@@ -93,7 +93,7 @@ export function layoutBlock(index: number, lines: (DialogueLine & { shot: Shot }
   const total = lines.reduce((sum, l) => sum + l.seconds + GAP_SECONDS, 0);
   const seconds = Math.max(BLOCK_MIN_SECONDS, Math.ceil(total - 1e-9));
   if (seconds > MODEL_MAX_SECONDS) {
-    throw new MultishotPlanError(`Block ${index + 1} would last ${seconds} s: the limit is ${MODEL_MAX_SECONDS} s. Shorten the text.`);
+    throw new MultishotPlanError(`Le bloc ${index + 1} durerait ${seconds} s : la limite est de ${MODEL_MAX_SECONDS} s. Raccourcissez le texte.`);
   }
   // Spread the rounding over the block so the last line is not followed by dead air.
   const stretch = seconds / total;
@@ -111,8 +111,8 @@ export const MAX_LINE_CHARS = 600;
 /** A line typed by the admin: one paragraph, not empty, not huge. */
 export function cleanLineText(value: unknown, label: string): string {
   const text = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
-  if (!text) throw new MultishotPlanError(`${label} is empty.`);
-  if (text.length > MAX_LINE_CHARS) throw new MultishotPlanError(`${label} is too long (${MAX_LINE_CHARS} characters at most).`);
+  if (!text) throw new MultishotPlanError(`${label} : le texte est vide.`);
+  if (text.length > MAX_LINE_CHARS) throw new MultishotPlanError(`${label} : texte trop long (${MAX_LINE_CHARS} caractères au maximum).`);
   return text;
 }
 
@@ -132,7 +132,7 @@ export function pickVoiceSample(lines: DialogueLine[], role: SpeakerRole): Dialo
     (l) => l.role === role && l.seconds >= VOICE_REF_MIN_SECONDS && l.seconds <= VOICE_REFS_MAX_TOTAL_SECONDS / 2,
   );
   if (usable.length === 0) {
-    throw new MultishotPlanError(`The ${role} needs at least one line longer than ${VOICE_REF_MIN_SECONDS} seconds.`);
+    throw new MultishotPlanError(`${role === "host" ? "L'animateur" : "L'invité"} doit avoir au moins une réplique de plus de ${VOICE_REF_MIN_SECONDS} secondes.`);
   }
   return usable.reduce((best, l) => (Math.abs(l.seconds - 8) < Math.abs(best.seconds - 8) ? l : best));
 }

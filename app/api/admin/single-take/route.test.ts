@@ -123,19 +123,42 @@ describe("who may use it", () => {
   it("is refused to anyone who is not an admin", async () => {
     vi.mocked(requireAdmin).mockResolvedValue({ response: NextResponse.json({}, { status: 403 }) } as never);
     expect((await start()).status).toBe(403);
-    expect((await GET({} as never)).status).toBe(403);
+    expect((await GET({ url: "http://localhost/x" } as never)).status).toBe(403);
     expect(submits).toHaveLength(0);
   });
   it("is off unless the switch is exactly true", async () => {
     vi.stubEnv("SINGLE_TAKE_ENABLED", "1");
     expect((await start()).status).toBe(404);
-    expect(await (await GET({} as never)).json()).toEqual({ enabled: false, takes: [] });
+    expect(await (await GET({ url: "http://localhost/x" } as never)).json()).toEqual({ enabled: false, takes: [] });
   });
   it("hides other people's takes", async () => {
     await start();
     rows[0].user_id = "someone-else";
     expect((await poll()).status).toBe(404);
-    expect((await (await GET({} as never)).json()).takes).toEqual([]);
+    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).takes).toEqual([]);
+  });
+});
+
+describe("the sound of a take", () => {
+  const sound = (id: string) => GET({ url: `http://localhost/x?sound=${id}` } as never);
+  it("passes the stored video of the caller, and of nobody else", async () => {
+    await start();
+    expect((await sound(ID)).status).toBe(404); // no video yet
+    Object.assign(rows[0], { status: "ready", video_url: "https://r2.test/a.mp4" });
+    const asked = vi.fn(async () => new Response("video"));
+    vi.stubGlobal("fetch", asked);
+    const res = await sound(ID);
+    expect([res.status, await res.text(), res.headers.get("cache-control")]).toEqual([200, "video", "private, max-age=3600"]);
+    expect(asked).toHaveBeenCalledWith("https://r2.test/a.mp4", expect.anything());
+    rows[0].user_id = "someone-else";
+    expect((await sound(ID)).status).toBe(404);
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+  it("says so when the storage does not answer", async () => {
+    await start();
+    Object.assign(rows[0], { status: "ready", video_url: "https://r2.test/a.mp4" });
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
+    expect((await sound(ID)).status).toBe(502);
   });
 });
 
@@ -291,7 +314,7 @@ describe("balance", () => {
     expect((await post({ action: "quote", ...form })).body).toMatchObject({ cents: 75, warnings: [] });
     vi.stubEnv("METASO_API_KEY", "");
     expect((await post({ action: "quote", ...form, provider: "metaso" })).body).toMatchObject({ credits: 393.45, cents: 41, warnings: [] });
-    expect((await (await GET({} as never)).json()).provider_warnings).toMatchObject({ muapi: null, metaso: expect.stringContaining("METASO_API_KEY") });
+    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).provider_warnings).toMatchObject({ muapi: null, metaso: expect.stringContaining("METASO_API_KEY") });
   });
 });
 
@@ -368,7 +391,7 @@ describe("director", () => {
   it("is off unless its own switch is exactly true, and says so to the page", async () => {
     vi.stubEnv("SINGLE_TAKE_DIRECTOR_ENABLED", "1");
     expect((await ask()).status).toBe(404);
-    expect((await (await GET({} as never)).json()).director).toBe(false);
+    expect((await (await GET({ url: "http://localhost/x" } as never)).json()).director).toBe(false);
     expect(asked).toHaveLength(0);
   });
   it("sends only text to the chosen model, and never starts a take", async () => {

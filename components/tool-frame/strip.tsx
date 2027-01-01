@@ -5,11 +5,13 @@ import { Play } from "lucide-react";
 export type TakeTile = { id: string; label: string; meta: string; videoUrl?: string | null; state?: { text: string; tone?: "warn" | "error" }; percent?: number };
 
 /** The takes, newest first. Each render adds one; nothing is ever overwritten. */
-export function Takes({ takes, selectedId, onSelect }: { takes: TakeTile[]; selectedId: string | null; onSelect: (id: string) => void }) {
+export function Takes({ title = "Prises", empty = "Chaque rendu ajoute une prise ici. Rien n'est écrasé.", takes, selectedId, onSelect }: {
+  title?: string; empty?: string; takes: TakeTile[]; selectedId: string | null; onSelect: (id: string) => void;
+}) {
   return (
     <div className="sj-takes">
-      <div className="sj-takes__head"><span className="sj-takes__lead"><span className="sj-takes__title">Prises</span><span className="sj-takes__count">{takes.length}</span></span></div>
-      {takes.length === 0 ? <p className="sj-caption">Chaque rendu ajoute une prise ici. Rien n&apos;est écrasé.</p> : (
+      <div className="sj-takes__head"><span className="sj-takes__lead"><span className="sj-takes__title">{title}</span><span className="sj-takes__count">{takes.length}</span></span></div>
+      {takes.length === 0 ? <p className="sj-caption">{empty}</p> : (
         <div className="sj-takes__row" role="list">
           {takes.map((take) => (
             <div role="listitem" key={take.id} className="sj-takes__item">
@@ -33,9 +35,14 @@ export function Takes({ takes, selectedId, onSelect }: { takes: TakeTile[]; sele
 
 export type Moment = { from: number; to: number; title: string; text: string; tone: "on" | "off" | "silent" | "unclear" };
 
+const clock = (s: number) => s.toLocaleString("fr-FR", { maximumFractionDigits: 1 });
+
 /** What happens when, for a tool without a source clip: one block per moment of the script. */
 export function ScriptTimeline({ moments, seconds, at, hint, onPick }: { moments: Moment[]; seconds: number; at: number | null; hint: string; onPick: (index: number) => void }) {
   const total = Math.max(seconds, ...moments.map((m) => m.to));
+  // Short lines do not fit in their block: the one being said is written in full below.
+  // The player stops a hair before the asked time.
+  const now = at === null ? undefined : moments.findLast((m) => at + 0.05 >= m.from && at < m.to);
   const place = (s: number) => `${(Math.min(s, total) / total) * 100}%`;
   return (
     <div className="tf-timeline">
@@ -43,12 +50,13 @@ export function ScriptTimeline({ moments, seconds, at, hint, onPick }: { moments
       <div className="tf-timeline__track">
         {moments.map((m, i) => (
           <button key={`${m.from}-${i}`} type="button" className={`tf-seg is-${m.tone}`} style={{ left: place(m.from), width: place(Math.max(0, m.to - m.from)) }}
-            title={`${m.from} à ${m.to} s : ${m.title}${m.text ? `, ${m.text}` : ""}`} aria-label={`${m.from} à ${m.to} secondes : ${m.title}. ${m.text}`} onClick={() => onPick(i)}>
+            title={`${clock(m.from)} à ${clock(m.to)} s : ${m.title}${m.text ? `, ${m.text}` : ""}`} aria-label={`${clock(m.from)} à ${clock(m.to)} secondes : ${m.title}. ${m.text}`} onClick={() => onPick(i)}>
             <b>{m.title}</b><span>{m.text}</span>
           </button>))}
         {at !== null ? <span className="tf-playhead" style={{ left: place(at) }} /> : null}
       </div>
-      <div className="tf-timeline__ticks" aria-hidden="true">{[0, 1, 2, 3, 4].map((k) => <span key={k}>{((total * k) / 4).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} s</span>)}</div>
+      <div className="tf-timeline__ticks" aria-hidden="true">{[0, 1, 2, 3, 4].map((k) => <span key={k}>{clock((total * k) / 4)} s</span>)}</div>
+      {at !== null ? <p className="tf-timeline__now">{now?.text ? <><b>{now.title}</b> {now.text}</> : "Silence"}</p> : null}
     </div>
   );
 }
