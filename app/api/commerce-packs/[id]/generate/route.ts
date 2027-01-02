@@ -4,6 +4,9 @@ import { getUserFromRequest } from "@/lib/podcast/auth";
 import { isCommerceRole } from "@/lib/commerce-pack";
 import { isCommerceImageProviderConfigured, startCommerceImage } from "@/lib/commerce-image-provider";
 
+/** The backup provider answers with the finished picture: up to four of them in one request. */
+export const maxDuration = 300;
+
 type Context = { params: Promise<{ id: string }> };
 
 export async function POST(request: NextRequest, context: Context) {
@@ -33,7 +36,11 @@ export async function POST(request: NextRequest, context: Context) {
   let failed = 0;
   for (const asset of assets ?? []) {
     try {
-      const taskId = await startCommerceImage({ prompt: asset.prompt, images: pack.source_images ?? [] });
+      const taskId = await startCommerceImage({
+        prompt: asset.prompt,
+        images: pack.source_images ?? [],
+        failedTaskId: asset.status === "failed" ? asset.provider_task_id : null,
+      });
       const { error: updateError } = await service.from("commerce_pack_assets").update({
         status: "processing",
         provider_task_id: taskId,

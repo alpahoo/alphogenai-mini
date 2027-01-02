@@ -4,6 +4,9 @@ import { getUserFromRequest } from "@/lib/podcast/auth";
 import { isHeadshotRole } from "@/lib/headshot-pack";
 import { isCommerceImageProviderConfigured, startCommerceImage } from "@/lib/commerce-image-provider";
 
+/** The backup provider answers with the finished picture: up to four of them in one request. */
+export const maxDuration = 300;
+
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const user = await getUserFromRequest(request);
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -21,7 +24,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   let started = 0; let failed = 0;
   for (const asset of assets ?? []) {
     try {
-      const taskId = await startCommerceImage({ prompt: asset.prompt, images: pack.source_images ?? [] });
+      const taskId = await startCommerceImage({
+        prompt: asset.prompt,
+        images: pack.source_images ?? [],
+        failedTaskId: asset.status === "failed" ? asset.provider_task_id : null,
+      });
       const { error: updateError } = await service.from("headshot_pack_assets").update({
         status: "processing", provider_task_id: taskId, image_url: null, error_message: null, attempt: (asset.attempt ?? 0) + 1,
       }).eq("id", asset.id).eq("pack_id", id);
